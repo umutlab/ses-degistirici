@@ -39,3 +39,10 @@ def test_resolve_prefers_saved_name_and_falls_back_when_missing():
     assert resolve(devices, "Eski USB Mikrofon", want_input=True).name == "Mikrofon (Realtek)"
     assert resolve(devices, None, want_input=False).name == "Hoparlör (Realtek)"
     assert resolve([], None, want_input=True) is None
+
+
+def test_virtual_cable_is_recognised_by_name():
+    from ses_degistirici.audio.devices import is_virtual_cable
+    assert is_virtual_cable(Device(5, "CABLE Output (VB-Audio Virtual Cable)", True, False))
+    assert is_virtual_cable(Device(6, "CABLE In 16ch (VB-Audio Virtual Cable)", False, True))
+    assert not is_virtual_cable(Device(1, "Mikrofon (Realtek)", True, False))

@@ -16,6 +16,7 @@ from .ring_buffer import RingBuffer
 _DRAIN_INTERVAL_S = 0.05
 _BUFFER_SECONDS = 10
 _JOIN_TIMEOUT_S = 5.0
+_MAX_NAME_TRIES = 100
 
 
 class RecorderError(Exception):
@@ -51,10 +52,7 @@ class Recorder:
         self._join_previous()
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
-            path = self._unique_path()
-            file = sf.SoundFile(
-                str(path), "w", samplerate=self.sample_rate, channels=1, subtype="PCM_16"
-            )
+            path, file = self._open_new_file()
         except (OSError, sf.SoundFileError) as exc:
             raise RecorderError(
                 f"Kayıt başlatılamadı: {self.folder} klasörüne yazılamıyor. "
@@ -88,6 +86,24 @@ class Recorder:
         return self._path if was_recording else None
 
     # ----------------------------------------------------------------- private
+    def _open_new_file(self) -> tuple[Path, sf.SoundFile]:
+        """Dosyayı özel oluşturma ("x") kipinde açar: var olan dosya asla ezilmez,
+        önceden konmuş bağlantı üzerinden yazılmaz; ad çakışırsa sonraki ad denenir."""
+        for _ in range(_MAX_NAME_TRIES):
+            path = self._unique_path()
+            try:
+                raw = open(path, "xb")  # noqa: SIM115 — SoundFile kapatır
+            except FileExistsError:
+                continue
+            try:
+                return path, sf.SoundFile(raw, "w", samplerate=self.sample_rate, channels=1,
+                                          subtype="PCM_16", format="WAV", closefd=True)
+            except BaseException:
+                raw.close()
+                path.unlink(missing_ok=True)
+                raise
+        raise OSError("benzersiz kayıt dosyası adı bulunamadı")
+
     def _unique_path(self) -> Path:
         stem = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         path = self.folder / f"{stem}.wav"

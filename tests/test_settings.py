@@ -54,3 +54,17 @@ def test_deeply_nested_json_gives_defaults(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text("[" * 100000, encoding="utf-8")
     assert load(path) == Settings()
+
+
+def test_save_ignores_leftover_fixed_tmp_name_and_leaves_no_tmp(tmp_path):
+    path = tmp_path / "settings.json"
+    (tmp_path / "settings.tmp").mkdir()  # eski/ele geçirilmiş sabit ad engel olmamalı
+    save(path, Settings(mode="DEEP"))
+    assert load(path).mode == "DEEP"
+    assert [p.name for p in tmp_path.iterdir() if p.name != "settings.tmp"] == ["settings.json"]
+
+
+def test_overlong_device_name_is_rejected(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"input_name": "' + "x" * 5000 + '"}', encoding="utf-8")
+    assert load(path).input_name is None

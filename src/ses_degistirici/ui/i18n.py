@@ -39,6 +39,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "error.no_mic": "Mikrofon bulunamadı. Bir mikrofon takıp programı yeniden başlatın.",
         "error.folder": "Kayıt klasörü açılamadı: {folder}",
         "warn.missing_device": "Kayıtlı cihaz bulunamadı: {names}. Başka bir cihaz seçildi.",
+        "warn.cable_as_mic": "Sanal kablo mikrofon olarak kullanılamaz (ses gitmez). Gerçek mikrofon seçildi: {name}. \"CABLE Output\" yalnızca Discord'da giriş cihazı olmalı.",
     },
     "en": {
         "app.title": "Voice Changer",
@@ -78,6 +79,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "error.no_mic": "No microphone found. Plug one in and restart the app.",
         "error.folder": "Could not open the recordings folder: {folder}",
         "warn.missing_device": "Saved device not found: {names}. Another device was selected.",
+        "warn.cable_as_mic": "The virtual cable can't be the microphone (no sound would pass). Real microphone selected: {name}. \"CABLE Output\" belongs only in Discord's input device.",
     },
 }
 

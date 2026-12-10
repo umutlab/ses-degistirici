@@ -212,3 +212,24 @@ def test_missing_saved_device_shows_notice(make_window):
 def test_tab_order_follows_visual_order_for_monitor_row(make_window):
     win, _, _ = make_window()
     assert win.monitor_check.nextInFocusChain() is win.monitor_combo
+
+
+CABLE_OUT = Device(4, "CABLE Output (VB-Audio Virtual Cable)", True, False)
+
+
+def test_virtual_cable_is_never_offered_as_microphone(make_window):
+    win, _, _ = make_window(devices=(MIC, SPEAKER, CABLE, CABLE_OUT))
+    names = [win.input_combo.itemText(i) for i in range(win.input_combo.count())]
+    assert CABLE_OUT.name not in names
+    monitors = [win.monitor_combo.itemText(i) for i in range(win.monitor_combo.count())]
+    assert not any("CABLE" in n for n in monitors)
+
+
+def test_saved_cable_as_microphone_is_replaced_by_real_mic_with_notice(make_window, qtbot):
+    # Kullanıcının gerçek durumu: mikrofon = "CABLE Output" kaydedilmiş → program sessizlik işliyordu.
+    settings = Settings(first_run_done=True, input_name=CABLE_OUT.name, output_name=CABLE.name)
+    win, session, path = make_window(devices=(MIC, SPEAKER, CABLE, CABLE_OUT), settings=settings)
+    assert win.input_combo.currentData() == MIC
+    assert "mikrofon olarak kullanılamaz" in win.error_label.text()
+    qtbot.mouseClick(win.power, Qt.LeftButton)
+    assert session.started_with[0] == MIC and session.started_with[1] == CABLE

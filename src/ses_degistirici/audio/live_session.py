@@ -116,7 +116,7 @@ class LiveSession:
         try:
             outdata[:, 0] = self._process(indata[:, 0])
         except Exception:  # noqa: BLE001 — geri çağrıdan istisna sızarsa akış ölür
-            outdata[:, 0] = indata[:, 0]
+            outdata[:, 0] = 0.0  # gizlilik: gerçek ses asla değiştirilmeden gitmez
             self._note_error()
 
     def _input_callback(self, indata, frames, time, status) -> None:
@@ -135,8 +135,8 @@ class LiveSession:
     def _process(self, x: np.ndarray) -> np.ndarray:
         try:
             y = self.processor.process(x)
-        except Exception:  # noqa: BLE001 — ses asla kesilmemeli
-            y = np.asarray(x, dtype=np.float32)
+        except Exception:  # noqa: BLE001 — akış ölmemeli, ama gerçek ses de sızmamalı
+            y = np.zeros(len(x), dtype=np.float32)
             self._note_error()
         try:  # yan işler: biri bozulsa bile işlenmiş ses çıkışa gider
             self.recorder.push(y)
@@ -152,8 +152,8 @@ class LiveSession:
 
     def _note_error(self) -> None:
         if self.last_error is None:
-            self.last_error = ("Ses efekti çalışmadı; sesiniz DEĞİŞTİRİLMEDEN gönderiliyor. "
-                               "Canlı'yı kapatıp tekrar açın.")
+            self.last_error = ("Ses efekti çalışmadı; gerçek sesiniz gitmesin diye çıkış "
+                               "susturuldu. Canlı'yı kapatıp tekrar açın.")
 
     def _on_finished(self) -> None:
         if self._running:  # kullanıcı durdurmadı → cihaz koptu

@@ -7,11 +7,13 @@ varsayılanına döner.
 import json
 import math
 import os
+import tempfile
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 _MODES = {"OFF", "DEEP", "THIN", "GIRL"}
 _LANGUAGES = {"tr", "en"}
+_MAX_NAME_LEN = 256
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,8 @@ def _valid(name: str, value: object) -> bool:
             return False
     if name in ("monitor_on", "first_run_done"):
         return isinstance(value, bool)
-    return value is None or isinstance(value, str)  # cihaz adları
+    # cihaz adları: makul uzunlukta metin
+    return value is None or (isinstance(value, str) and len(value) <= _MAX_NAME_LEN)
 
 
 def load(path: Path) -> Settings:
@@ -65,6 +68,12 @@ def save(path: Path, settings: Settings) -> None:
     """Yarım yazılmış dosya kalmasın diye önce geçici dosyaya yazar."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(settings), ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    # Benzersiz geçici ad: iki örnek çakışmaz, önceden konmuş sabit ada yazılmaz.
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(asdict(settings), f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise

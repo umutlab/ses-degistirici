@@ -32,6 +32,15 @@ def list_devices(raw: list[dict] | None = None, hostapis: list[dict] | None = No
     return devices
 
 
+def is_virtual_cable(device: Device) -> bool:
+    """VB-Cable uçları ("CABLE Input", "CABLE Output", "CABLE In 16ch"...).
+
+    Kablonun çıkış ucu mikrofon olarak seçilirse program kendi yazdığı kablodan
+    sessizlik okur; bu yüzden kablo uçları asla mikrofon/kulaklık olarak sunulmaz.
+    """
+    return "VB-Audio" in device.name or device.name.startswith("CABLE ")
+
+
 def find_virtual_cable(devices: list[Device]) -> Device | None:
     return next((d for d in devices if d.is_output and _CABLE_MARKER in d.name), None)
 
@@ -43,5 +52,5 @@ def resolve(devices: list[Device], saved_name: str | None, want_input: bool) -> 
         for d in candidates:
             if d.name == saved_name:
                 return d
-    real = [d for d in candidates if "CABLE" not in d.name]
+    real = [d for d in candidates if not is_virtual_cable(d)]
     return (real or candidates or [None])[0]

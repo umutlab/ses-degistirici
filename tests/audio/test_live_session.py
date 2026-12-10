@@ -94,12 +94,13 @@ def test_without_output_device_uses_input_only_stream(tmp_path):
     assert len(FakeStream.instances) == 2  # giriş + kendini duy
 
 
-def test_processor_exception_passes_audio_through_and_sets_error(tmp_path):
+def test_processor_exception_mutes_output_instead_of_leaking_real_voice(tmp_path):
     s = make_session(tmp_path, processor=BrokenProcessor())
     s.start(MIC, CABLE, None)
     indata, outdata = blocks()
     s._callback(indata, outdata, 256, None, None)
-    assert np.allclose(outdata[:, 0], 0.1)
+    assert np.allclose(outdata[:, 0], 0.0)  # gerçek ses asla değiştirilmeden gitmemeli
+    assert "susturuldu" in s.last_error
     assert s.last_error is not None
 
 

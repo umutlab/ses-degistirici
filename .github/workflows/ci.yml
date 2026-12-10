@@ -22,4 +22,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
+      - name: Bağımlılık açığı taraması
+        run: python -m pip install pip-audit && python -m pip_audit --skip-editable
       - run: python -m pytest --cov=ses_degistirici.engine --cov=ses_degistirici.audio --cov-fail-under=80

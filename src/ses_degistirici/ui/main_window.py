@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel
                                QWidget)
 
 from .. import settings as settings_mod
-from ..audio.devices import Device, find_virtual_cable, resolve
+from ..audio.devices import Device, find_virtual_cable, is_virtual_cable, resolve
 from ..audio.live_session import AudioError
 from ..audio.recorder import RecorderError
 from ..engine.presets import Mode, params_for
@@ -178,11 +178,12 @@ class MainWindow(QMainWindow):
             combo.setCursor(Qt.PointingHandCursor)
 
         for d in self.devices:
-            if d.is_input:
+            cable = is_virtual_cable(d)
+            if d.is_input and not cable:  # kablo ucu mikrofon olamaz (sessizlik döngüsü)
                 self.input_combo.addItem(d.name, d)
             if d.is_output:
                 self.output_combo.addItem(d.name, d)
-                if d is not self.cable:
+                if not cable:
                     self.monitor_combo.addItem(d.name, d)
         self.output_combo.addItem("", None)  # "Sanal kablo yok" — metni retranslate'te
 
@@ -217,18 +218,23 @@ class MainWindow(QMainWindow):
         s = self.settings
         self.modes.set_mode(Mode[s.mode])
         self.intensity.setValue(round(s.intensity * 100))
-        mic = resolve(self.devices, s.input_name, want_input=True)
+        mics = [d for d in self.devices if not is_virtual_cable(d)]
+        mic = resolve(mics, s.input_name, want_input=True)
         self._select(self.input_combo, mic)
+        cable_as_mic = any(d.name == s.input_name and is_virtual_cable(d) for d in self.devices)
         missing = [name for name in (s.input_name, s.output_name)
                    if name and not any(d.name == name for d in self.devices)]
-        if missing:
+        if cable_as_mic:
+            self._show_error(t("warn.cable_as_mic").format(name=mic.name if mic else "—"))
+            self._save(input_name=mic.name if mic else None)
+        elif missing:
             self._show_error(t("warn.missing_device").format(names=", ".join(missing)))
         if s.output_name:
             saved_out = next((d for d in self.devices if d.is_output and d.name == s.output_name), None)
         else:
             saved_out = None
         self._select(self.output_combo, saved_out or self.cable)
-        outputs = [d for d in self.devices if d.is_output and d is not self.cable]
+        outputs = [d for d in self.devices if d.is_output and not is_virtual_cable(d)]
         self._select(self.monitor_combo, resolve(outputs, s.monitor_name, want_input=False))
         self.monitor_check.setChecked(s.monitor_on)
         self.monitor_combo.setEnabled(s.monitor_on)

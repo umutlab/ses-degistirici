@@ -104,3 +104,15 @@ def test_restart_after_stop_writes_two_valid_files(tmp_path):
     rec.stop()
     assert first != second
     assert sf.info(str(first)).frames > 0 and sf.info(str(second)).frames > 0
+
+
+def test_start_never_overwrites_an_existing_file(tmp_path, monkeypatch):
+    existing = tmp_path / "2026-01-01_00-00-00.wav"
+    existing.write_bytes(b"onceki kayit")
+    names = iter([existing, tmp_path / "2026-01-01_00-00-00_2.wav"])
+    rec = Recorder(tmp_path)
+    monkeypatch.setattr(rec, "_unique_path", lambda: next(names))
+    path = rec.start()
+    rec.stop()
+    assert existing.read_bytes() == b"onceki kayit"
+    assert path.name == "2026-01-01_00-00-00_2.wav"
