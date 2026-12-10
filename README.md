@@ -1,6 +1,6 @@
 # Ses Değiştirici
 
-**Discord, oyunlar ve kayıt için gerçek zamanlı ses değiştirici.** Kalın, İnce ve Kız Sesi modları; ücretsiz ve açık kaynak.
+**Discord, oyunlar ve kayıt için gerçek zamanlı ses değiştirici.** Erkek, Kalın, İnce ve Kız Sesi modları; ücretsiz ve açık kaynak.
 
 [English](README.en.md)
 
@@ -8,12 +8,12 @@
 
 ## Özellikler
 
-- **3 mod + Kapalı:** Kalın, İnce, Kız Sesi. Her mod için **Yoğunluk** kaydırıcısı.
+- **4 mod + Kapalı:** Erkek (tam kalın), Kalın, İnce, Kız Sesi. Her mod için **Yoğunluk** kaydırıcısı.
 - **Doğal kız sesi:** Perde ile ses rengi (formant) ayrı kaydırılır, "sincap sesi" olmaz.
 - **Canlı:** Sesiniz anında değişir ve Discord, oyunlar, OBS gibi programlara gider.
 - **Kayıt:** Değişmiş sesinizi tek tıkla WAV olarak kaydedin (`Belgeler\Ses Değiştirici`).
 - **Kendimi duy:** Değişmiş sesinizi kulaklıktan dinleyin.
-- Klavye kısayolları: `1`–`4` mod seçer, `Boşluk` canlıyı açar/kapatır.
+- Klavye kısayolları: `1`–`5` mod seçer, `Boşluk` canlıyı açar/kapatır.
 - Türkçe / English arayüz. İnternet bağlantısı kurmaz, veri toplamaz.
 
 ## Kurulum (3 adım)

@@ -6,6 +6,7 @@ from enum import Enum
 
 class Mode(Enum):
     OFF = "OFF"
+    MAN = "MAN"  # tam kalın erkek sesi
     DEEP = "DEEP"
     THIN = "THIN"
     GIRL = "GIRL"
@@ -26,6 +27,7 @@ IDENTITY = VoiceParams(0.0, 1.0)
 # Yoğunluk 1.0'daki değerler (tasarım belgesi §7).
 _FULL_STRENGTH: dict[Mode, VoiceParams] = {
     Mode.OFF: IDENTITY,
+    Mode.MAN: VoiceParams(-8.0, 0.80),  # en kalın: perde + formant DEEP'ten aşağıda
     Mode.DEEP: VoiceParams(-5.0, 0.85),
     Mode.THIN: VoiceParams(4.0, 1.08),
     Mode.GIRL: VoiceParams(6.0, 1.20),

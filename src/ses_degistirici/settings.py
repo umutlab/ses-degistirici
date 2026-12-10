@@ -11,7 +11,7 @@ import tempfile
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
-_MODES = {"OFF", "DEEP", "THIN", "GIRL"}
+_MODES = {"OFF", "MAN", "DEEP", "THIN", "GIRL"}
 _LANGUAGES = {"tr", "en"}
 _MAX_NAME_LEN = 256
 

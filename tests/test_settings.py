@@ -68,3 +68,9 @@ def test_overlong_device_name_is_rejected(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text('{"input_name": "' + "x" * 5000 + '"}', encoding="utf-8")
     assert load(path).input_name is None
+
+
+def test_man_mode_is_saved_and_loaded(tmp_path):
+    path = tmp_path / "settings.json"
+    save(path, Settings(mode="MAN"))
+    assert load(path).mode == "MAN"

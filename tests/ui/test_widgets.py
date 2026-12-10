@@ -65,3 +65,12 @@ def test_retranslate_updates_card_labels(qtbot):
     sel.retranslate()
     assert sel.cards[Mode.GIRL].text() == "Girl"
     i18n.set_language("tr")
+
+
+def test_mode_cards_are_ordered_deepest_first_with_man_card(qtbot):
+    i18n.set_language("tr")
+    sel = ModeSelector()
+    qtbot.addWidget(sel)
+    assert list(sel.cards) == [Mode.MAN, Mode.DEEP, Mode.THIN, Mode.GIRL, Mode.OFF]
+    assert sel.cards[Mode.MAN].text() == "Erkek"
+    assert "(1)" in sel.cards[Mode.MAN].toolTip()

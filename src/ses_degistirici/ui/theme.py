@@ -30,7 +30,7 @@ HEADING_FONTS = "'Russo One', 'Segoe UI', sans-serif"
 BODY_FONTS = "'Chakra Petch', 'Segoe UI', sans-serif"
 
 ICON_NAMES = ("mic", "speaker", "headphones", "power", "record", "folder", "settings",
-              "info", "warning", "deep", "thin", "girl", "off")
+              "info", "warning", "man", "deep", "thin", "girl", "off")
 
 
 def _assets_dir() -> Path:

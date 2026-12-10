@@ -17,7 +17,7 @@ from ses_degistirici.engine.voice_processor import VoiceProcessor
 
 SAMPLE_RATE = 48000
 RECORD_SECONDS = 10
-_OUTPUTS = (("kalin", Mode.DEEP), ("ince", Mode.THIN), ("kiz", Mode.GIRL))
+_OUTPUTS = (("erkek", Mode.MAN), ("kalin", Mode.DEEP), ("ince", Mode.THIN), ("kiz", Mode.GIRL))
 
 
 def _to_mono_48k(data: np.ndarray, sr: int) -> np.ndarray:

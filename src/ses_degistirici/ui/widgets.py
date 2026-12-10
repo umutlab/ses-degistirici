@@ -10,7 +10,8 @@ from . import theme
 from .i18n import t
 
 MIN_TARGET = 44
-MODE_ORDER = (
+MODE_ORDER = (  # en kalından en inceye; kısayollar 1–5
+    (Mode.MAN, "man", "mode.man"),
     (Mode.DEEP, "deep", "mode.deep"),
     (Mode.THIN, "thin", "mode.thin"),
     (Mode.GIRL, "girl", "mode.girl"),

@@ -87,3 +87,17 @@ def test_loud_input_is_limited_below_full_scale():
     y = run(p, harmonic(150, 1.0, SR) * 3.0)  # tepe ≈ 1.5
     assert np.max(np.abs(y)) <= 1.0
     assert np.max(np.abs(y)) > 0.9
+
+
+def test_man_mode_lowers_pitch_more_than_deep_without_clipping():
+    from ses_degistirici.engine.presets import Mode, params_for
+    x = harmonic(150.0, 1.5, SR)
+    f0 = {}
+    for mode in (Mode.DEEP, Mode.MAN):
+        p = VoiceProcessor(SR)
+        p.set_params(params_for(mode, 1.0))
+        y = run(p, x)
+        assert np.all(np.isfinite(y)) and np.max(np.abs(y)) <= 1.0
+        f0[mode] = dominant_f0(y[SR // 2:], SR)
+    assert f0[Mode.MAN] == pytest.approx(150.0 * 2 ** (-8 / 12), rel=0.03)
+    assert f0[Mode.MAN] < f0[Mode.DEEP]

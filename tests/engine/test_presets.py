@@ -23,3 +23,11 @@ def test_half_intensity_is_linear():
 def test_intensity_is_clamped():
     assert params_for(Mode.DEEP, 2.0) == params_for(Mode.DEEP, 1.0)
     assert params_for(Mode.DEEP, -1.0) == params_for(Mode.OFF, 1.0)
+
+
+def test_man_mode_is_the_deepest_full_strength_voice():
+    assert params_for(Mode.MAN, 1.0) == VoiceParams(-8.0, 0.80)
+    for k in (0.3, 0.7, 1.0):
+        man, deep = params_for(Mode.MAN, k), params_for(Mode.DEEP, k)
+        assert man.pitch_semitones < deep.pitch_semitones
+        assert man.formant_ratio < deep.formant_ratio

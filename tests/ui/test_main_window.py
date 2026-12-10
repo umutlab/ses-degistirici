@@ -70,8 +70,12 @@ def test_mode_and_intensity_changes_update_session_and_settings(make_window, qtb
 
 def test_number_keys_select_modes_and_space_toggles_live(make_window, qtbot):
     win, session, _ = make_window()
-    qtbot.keyClick(win, Qt.Key_2)
+    qtbot.keyClick(win, Qt.Key_1)
+    assert win.modes.current_mode() == Mode.MAN
+    qtbot.keyClick(win, Qt.Key_3)
     assert win.modes.current_mode() == Mode.THIN
+    qtbot.keyClick(win, Qt.Key_5)
+    assert win.modes.current_mode() == Mode.OFF
     qtbot.keyClick(win, Qt.Key_Space)
     assert session.is_running and win.power.isChecked()
     qtbot.keyClick(win, Qt.Key_Space)

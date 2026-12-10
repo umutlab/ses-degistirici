@@ -13,7 +13,7 @@ def test_renders_three_mono_48k_files_from_stereo_44k(tmp_path):
 
     outputs = render_presets(src, tmp_path / "cikti")
 
-    assert [p.name for p in outputs] == ["ses_kalin.wav", "ses_ince.wav", "ses_kiz.wav"]
+    assert [p.name for p in outputs] == ["ses_erkek.wav", "ses_kalin.wav", "ses_ince.wav", "ses_kiz.wav"]
     for path in outputs:
         info = sf.info(path)
         assert info.samplerate == 48000 and info.channels == 1
@@ -35,4 +35,4 @@ def test_record_mode_records_from_microphone_then_renders(tmp_path, monkeypatch)
     assert rp.main(["render_presets.py", "--kaydet", str(tmp_path)]) == 0
     assert calls["frames"] == 10 * 48000
     assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "kaydim.wav", "kaydim_ince.wav", "kaydim_kalin.wav", "kaydim_kiz.wav"]
+        "kaydim.wav", "kaydim_erkek.wav", "kaydim_ince.wav", "kaydim_kalin.wav", "kaydim_kiz.wav"]
