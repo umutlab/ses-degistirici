@@ -87,11 +87,14 @@ def stylesheet() -> str:
     QPushButton:focus {{ border: 2px solid {c['focus']}; }}
     QPushButton:disabled {{ color: {c['muted']}; }}
 
-    QPushButton#ModeCard {{
+    QToolButton#ModeCard {{
+        background: {c['surface']}; color: {c['text']}; border: 1px solid {c['border']};
         font-family: {HEADING_FONTS}; font-size: 13px; border-radius: 14px; padding: 10px 4px;
     }}
-    QPushButton#ModeCard:checked {{ background: {c['accent']}; border: 2px solid {c['accent_hover']}; }}
-    QPushButton#ModeCard:checked:hover {{ background: {c['accent_hover']}; }}
+    QToolButton#ModeCard:hover {{ background: {c['surface_hover']}; border-color: {c['accent_hover']}; }}
+    QToolButton#ModeCard:focus {{ border: 2px solid {c['focus']}; }}
+    QToolButton#ModeCard:checked {{ background: {c['accent']}; border: 2px solid {c['accent_hover']}; }}
+    QToolButton#ModeCard:checked:hover {{ background: {c['accent_hover']}; }}
 
     QPushButton#PowerButton {{
         font-family: {HEADING_FONTS}; font-size: 17px; border-radius: 28px; padding: 12px 28px;
