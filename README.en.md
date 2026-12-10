@@ -1,27 +1,55 @@
-# Voice Changer (Ses Değiştirici)
+# Ses Değiştirici (Voice Changer)
 
-**Real-time voice changer for Discord, games and recording.** Man, Deep, Thin and Girl modes — free and open source.
+**A simple, free voice changer for Windows.** Talk into your microphone and your voice instantly
+becomes deeper, thinner or a girl's voice. Works with Discord, games and recording.
 
 [Türkçe](README.md)
 
-![Screenshot](docs/screenshot.png)
+<p align="center">
+  <img src="docs/screenshots/english.png" alt="Main window in English — Deep mode" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/canli_kiz_sesi.png" alt="Live on, Girl voice mode" width="300">
+</p>
 
-## Features
+## What it does
 
-- **4 modes + Off:** Man (extra deep), Deep, Thin, Girl, each with an **Intensity** slider.
-- **Natural girl voice:** pitch and timbre (formants) are shifted separately — no chipmunk effect.
-- **Live:** your voice changes instantly and goes to Discord, games, OBS, etc.
-- **Record:** one click saves your changed voice as WAV (`Documents\Ses Değiştirici`).
-- **Hear myself:** monitor the changed voice on headphones.
-- Shortcuts: `1`–`5` select a mode, `Space` toggles live. Turkish / English UI. No network, no telemetry.
+| Mode | Your voice |
+|---|---|
+| **Man** | Fully deep male voice |
+| **Deep** | A bit deeper |
+| **Thin** | A bit thinner |
+| **Girl** | Girl's voice — natural, not a "chipmunk" |
+| **Off** | Your own voice |
 
-## Setup (3 steps)
+- The **Intensity** slider sets how strong the effect is.
+- Press **LIVE** and your changed voice goes to Discord and games.
+- **RECORD** saves your changed voice as a WAV file (`Documents\Ses Değiştirici`).
+- **Hear myself** plays your changed voice in your headphones.
+- Shortcuts: `1`–`5` pick a mode, `Space` toggles live.
+- Turkish and English interface. No internet connection, no data collection.
 
-1. Install **VB-Cable** (free virtual audio cable): <https://vb-audio.com/Cable/>, then restart. *Not needed for recording only.*
-2. Download `SesDegistirici-vX.Y.Z-windows.zip` from [Releases](../../releases), extract it and run `SesDegistirici.exe`.
-3. **Discord** → Settings → Voice & Video → **Input Device: `CABLE Output`**. In the app, make sure Output is `CABLE Input` and turn **LIVE** on.
+## Setup
 
-**SmartScreen warning:** the app is not code-signed, so Windows may warn you. Click **More info → Run anyway**. All source code is in this repository.
+1. **Install VB-Cable** (free virtual audio cable): <https://vb-audio.com/Cable/> — restart your PC
+   afterwards. *Not needed if you only record.*
+2. Download `SesDegistirici-...-windows.zip` from [Releases](../../releases), extract it and run
+   `SesDegistirici.exe`.
+3. **Discord** → Settings → Voice & Video → **Input Device: `CABLE Output`**. In the app make sure
+   Output is `CABLE Input` and turn **LIVE** on.
+
+### "Windows protected your PC"
+
+The app is not code-signed, so Windows SmartScreen may warn you. Click **More info → Run anyway**.
+All source code is in this repository.
+
+## How it works
+
+Audio is split into short frames; in each frame the **pitch** and the **timbre** (formants) are shifted
+separately (phase vocoder + cepstral envelope), then the frames are joined again. Because pitch and
+timbre are adjusted independently, the girl voice does not turn into a "chipmunk". Processing adds
+only ~21 ms.
+
+Built with Python, PySide6 (Qt), numpy and sounddevice.
 
 ## Development
 
@@ -34,4 +62,4 @@ uv pip install --python .venv -e ".[dev]"
 
 ## License
 
-[MIT](LICENSE). VB-Cable is a product of VB-Audio Software and is not bundled.
+[MIT](LICENSE). VB-Cable is a product of VB-Audio Software and is not part of this project.
