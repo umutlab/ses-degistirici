@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PERF_BUDGET: "0.8"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest
+      - run: pyinstaller packaging/ses_degistirici.spec --noconfirm
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/SesDegistirici -DestinationPath "SesDegistirici-${{ github.ref_name }}-windows.zip"
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: SesDegistirici-${{ github.ref_name }}-windows.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
