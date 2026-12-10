@@ -79,3 +79,11 @@ def test_block_processing_is_fast_enough():
     run(p, x)
     elapsed = time.perf_counter() - t
     assert elapsed < 2.0 * float(os.environ.get("PERF_BUDGET", "0.5"))
+
+
+def test_loud_input_is_limited_below_full_scale():
+    p = VoiceProcessor()
+    p.set_params(VoiceParams(6.0, 1.2))
+    y = run(p, harmonic(150, 1.0, SR) * 3.0)  # tepe ≈ 1.5
+    assert np.max(np.abs(y)) <= 1.0
+    assert np.max(np.abs(y)) > 0.9
