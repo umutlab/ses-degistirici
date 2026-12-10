@@ -146,3 +146,38 @@ def test_streams_request_wasapi_auto_convert_for_non_48k_devices(tmp_path):
     s.start(MIC, CABLE, PHONES)
     for stream in FakeStream.instances:
         assert isinstance(stream.kwargs["extra_settings"], sd.WasapiSettings)
+
+
+def test_failed_stream_start_leaves_session_stopped_without_bogus_error(tmp_path):
+    class FailingStart(FakeStream):
+        def start(self):
+            raise sd.PortAudioError("Invalid sample rate")
+
+    s = make_session(tmp_path, output_factory=FailingStart)
+    with pytest.raises(AudioError):
+        s.start(MIC, CABLE, PHONES)
+    for stream in FakeStream.instances:
+        stream.kwargs["finished_callback"]()
+    assert not s.is_running
+    assert s.last_error is None
+
+
+def test_callback_never_raises_even_if_recorder_fails(tmp_path):
+    s = make_session(tmp_path)
+    s.start(MIC, CABLE, None)
+
+    def boom(block):
+        raise ValueError("bad")
+
+    s.recorder.push = boom
+    indata, outdata = blocks()
+    s._callback(indata, outdata, 256, None, None)
+    assert np.allclose(outdata[:, 0], 0.2)
+    assert s.last_error is not None
+
+
+def test_device_lost_message_tells_user_to_restart(tmp_path):
+    s = make_session(tmp_path)
+    s.start(MIC, CABLE, None)
+    FakeStream.instances[0].kwargs["finished_callback"]()
+    assert "yeniden başlatın" in s.last_error

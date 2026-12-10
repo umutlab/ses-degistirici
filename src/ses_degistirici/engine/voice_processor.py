@@ -16,7 +16,7 @@ import numpy as np
 
 from .presets import IDENTITY, VoiceParams
 
-_LIFTER = 30  # kepstral zarf için tutulan katsayı sayısı (~0.6 ms)
+_LIFTER = 60  # kepstral zarf katsayısı (1.25 ms) — 400 Hz perde periyodunun yarısı; formantları ayırır
 _LIMIT_KNEE = 0.95
 _EPS = 1e-9
 

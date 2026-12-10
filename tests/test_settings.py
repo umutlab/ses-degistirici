@@ -40,3 +40,17 @@ def test_intensity_is_clamped_on_load(tmp_path):
 def test_default_path_is_under_appdata(monkeypatch, tmp_path):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     assert default_path() == tmp_path / "SesDegistirici" / "settings.json"
+
+
+def test_nan_and_huge_intensity_fall_back(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"intensity": NaN}', encoding="utf-8")
+    assert load(path).intensity == Settings().intensity
+    path.write_text('{"intensity": 1' + "0" * 400 + "}", encoding="utf-8")
+    assert load(path).intensity == Settings().intensity
+
+
+def test_deeply_nested_json_gives_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("[" * 100000, encoding="utf-8")
+    assert load(path) == Settings()

@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QMainWindow, QMenu, QPushButton, QSlider, QToolButton, QVBoxLayout,
                                QWidget)
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel
 from .. import settings as settings_mod
 from ..audio.devices import Device, find_virtual_cable, resolve
 from ..audio.live_session import AudioError
+from ..audio.recorder import RecorderError
 from ..engine.presets import Mode, params_for
 from . import i18n, theme
 from .i18n import t
@@ -216,7 +217,12 @@ class MainWindow(QMainWindow):
         s = self.settings
         self.modes.set_mode(Mode[s.mode])
         self.intensity.setValue(round(s.intensity * 100))
-        self._select(self.input_combo, resolve(self.devices, s.input_name, want_input=True))
+        mic = resolve(self.devices, s.input_name, want_input=True)
+        self._select(self.input_combo, mic)
+        missing = [name for name in (s.input_name, s.output_name)
+                   if name and not any(d.name == name for d in self.devices)]
+        if missing:
+            self._show_error(t("warn.missing_device").format(names=", ".join(missing)))
         if s.output_name:
             saved_out = next((d for d in self.devices if d.is_output and d.name == s.output_name), None)
         else:
@@ -246,12 +252,17 @@ class MainWindow(QMainWindow):
         for combo in (self.input_combo, self.output_combo, self.monitor_combo):
             combo.currentIndexChanged.connect(lambda _: self._on_devices_changed())
 
-        for index, (mode, *_rest) in enumerate(MODE_ORDER, start=1):
-            QShortcut(QKeySequence(str(index)), self,
-                      activated=lambda m=mode: self._select_mode(m))
-        space = QShortcut(QKeySequence(Qt.Key_Space), self)
-        space.setContext(Qt.WindowShortcut)
-        space.activated.connect(self.power.click)
+    _MODE_KEYS = {Qt.Key_1 + i: mode for i, (mode, *_rest) in enumerate(MODE_ORDER)}
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt API
+        """Kısayollar yalnızca odaklı bileşen tuşu kullanmadıysa buraya ulaşır:
+        odak bir düğmedeyse Boşluk o düğmeye, açılır listedeyse rakamlar listeye gider."""
+        if event.key() in self._MODE_KEYS and not event.modifiers():
+            self._select_mode(self._MODE_KEYS[event.key()])
+        elif event.key() == Qt.Key_Space and not event.modifiers():
+            self.power.click()
+        else:
+            super().keyPressEvent(event)
 
     def _select_mode(self, mode: Mode) -> None:
         self.modes.set_mode(mode)
@@ -295,7 +306,7 @@ class MainWindow(QMainWindow):
         monitor = self.monitor_combo.currentData() if self.monitor_check.isChecked() else None
         self._show_error(None)
         if mic is None:
-            self._show_error(t("device.input") + ": —")
+            self._show_error(t("error.no_mic"))
             self.power.setChecked(False)
             return False
         try:
@@ -324,21 +335,28 @@ class MainWindow(QMainWindow):
             return
         try:
             self.session.recorder.start()
-        except OSError as exc:
-            self._show_error(f"{exc}")
+        except RecorderError as exc:
+            self._show_error(exc.user_message)
             self.record.setChecked(False)
             return
         self.saved_label.clear()
 
     def _stop_recording(self) -> None:
-        path = self.session.recorder.stop()
+        recorder = self.session.recorder
+        path = recorder.stop()
         self.record.setChecked(False)
-        if path is not None and self.session.recorder.error is None:
+        if recorder.error:
+            self._show_error(recorder.error)
+        elif path is not None:
             self.saved_label.setText(t("record.saved").format(name=path.name))
 
     def _open_recordings(self) -> None:
         folder = self.session.recorder.folder
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self._show_error(t("error.folder").format(folder=folder))
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _refresh(self) -> None:
@@ -348,16 +366,16 @@ class MainWindow(QMainWindow):
         self.output_meter.set_level(min(s.output_level * 4, 1.0) if running else 0.0)
         if running:
             self.latency_label.setText(t("latency").format(ms=round(s.latency_ms)))
+        if self.power.isChecked() and not running:  # cihaz koptu
+            message = s.last_error
+            self._stop_live()  # akışları kapat + kaydı bitir: Discord'a ses gitmesin
+            self._show_error(message)
+            return
         if s.recorder.is_recording:
             self.record.set_elapsed(s.recorder.elapsed_seconds)
         elif self.record.isChecked():  # kaydedici kendi kendine durdu (disk hatası)
-            self.record.setChecked(False)
-            self._show_error(s.recorder.error)
-        if self.power.isChecked() and not running:  # cihaz koptu
-            self.power.setChecked(False)
-            self.latency_label.clear()
-            self._show_error(s.last_error)
-        elif s.last_error and running:
+            self._stop_recording()
+        if s.last_error and running and self.error_label.text() != s.last_error:
             self._show_error(s.last_error)
 
     def _show_error(self, message: str | None) -> None:

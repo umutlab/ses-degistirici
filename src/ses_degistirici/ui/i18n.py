@@ -36,6 +36,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "guide.open": "İndirme sayfasını aç",
         "guide.done": "Anladım",
         "error.title": "Hata",
+        "error.no_mic": "Mikrofon bulunamadı. Bir mikrofon takıp programı yeniden başlatın.",
+        "error.folder": "Kayıt klasörü açılamadı: {folder}",
+        "warn.missing_device": "Kayıtlı cihaz bulunamadı: {names}. Başka bir cihaz seçildi.",
     },
     "en": {
         "app.title": "Voice Changer",
@@ -72,6 +75,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "guide.open": "Open download page",
         "guide.done": "Got it",
         "error.title": "Error",
+        "error.no_mic": "No microphone found. Plug one in and restart the app.",
+        "error.folder": "Could not open the recordings folder: {folder}",
+        "warn.missing_device": "Saved device not found: {names}. Another device was selected.",
     },
 }
 

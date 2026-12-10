@@ -156,3 +156,59 @@ def test_saved_devices_are_restored(make_window):
                                               mode="THIN", intensity=0.3))
     assert win.output_combo.currentData() == SPEAKER
     assert win.modes.current_mode() == Mode.THIN and win.intensity.value() == 30
+
+
+def test_device_lost_while_recording_stops_everything(make_window, qtbot):
+    win, session, _ = make_window()
+    qtbot.mouseClick(win.record, Qt.LeftButton)
+    assert session.recorder.is_recording
+    stopped = []
+    session.stop = lambda: (stopped.append(True), setattr(session, "is_running", False))
+    session.is_running = False
+    session.last_error = "Ses cihazı bağlantısı kesildi."
+    qtbot.waitUntil(lambda: not win.power.isChecked(), timeout=1000)
+    assert stopped, "akışlar kapatılmalı (Discord'a ses gitmeye devam etmemeli)"
+    assert not session.recorder.is_recording and not win.record.isChecked()
+    assert "bağlantısı kesildi" in win.error_label.text()
+
+
+def test_recorder_start_failure_is_shown(make_window, qtbot, monkeypatch):
+    from ses_degistirici.audio.recorder import RecorderError
+
+    win, session, _ = make_window()
+
+    def fail():
+        raise RecorderError("Kayıt başlatılamadı: klasöre yazılamıyor.")
+
+    monkeypatch.setattr(session.recorder, "start", fail)
+    qtbot.mouseClick(win.record, Qt.LeftButton)
+    assert not win.record.isChecked()
+    assert "Kayıt başlatılamadı" in win.error_label.text()
+
+
+def test_space_on_focused_record_button_does_not_toggle_live(make_window, qtbot):
+    win, session, _ = make_window()
+    win.record.setFocus()
+    qtbot.keyClick(win.record, Qt.Key_Space)
+    assert win.record.isChecked()  # kayıt düğmesi kendi işini yaptı
+    assert session.recorder.is_recording
+    session.recorder.stop()
+
+
+def test_digits_in_device_combo_do_not_change_mode(make_window, qtbot):
+    win, _, _ = make_window()
+    before = win.modes.current_mode()
+    win.input_combo.setFocus()
+    qtbot.keyClick(win.input_combo, Qt.Key_1)
+    assert win.modes.current_mode() == before
+
+
+def test_missing_saved_device_shows_notice(make_window):
+    win, _, _ = make_window(settings=Settings(first_run_done=True, input_name="Eski USB Mikrofon"))
+    assert win.error_label.isVisible()
+    assert "Eski USB Mikrofon" in win.error_label.text()
+
+
+def test_tab_order_follows_visual_order_for_monitor_row(make_window):
+    win, _, _ = make_window()
+    assert win.monitor_check.nextInFocusChain() is win.monitor_combo

@@ -5,6 +5,7 @@ varsayılanına döner.
 """
 
 import json
+import math
 import os
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
@@ -36,7 +37,12 @@ def _valid(name: str, value: object) -> bool:
     if name == "language":
         return value in _LANGUAGES
     if name == "intensity":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
     if name in ("monitor_on", "first_run_done"):
         return isinstance(value, bool)
     return value is None or isinstance(value, str)  # cihaz adları
@@ -45,7 +51,7 @@ def _valid(name: str, value: object) -> bool:
 def load(path: Path) -> Settings:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return Settings()
     if not isinstance(raw, dict):
         return Settings()

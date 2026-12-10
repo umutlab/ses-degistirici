@@ -97,12 +97,14 @@ class LiveSession:
                     device=monitor_dev.index, callback=self._monitor_callback, **common))
             else:
                 self._monitor_ring = None
-            self._running = True
             for stream in self._streams:
                 stream.start()
         except (sd.PortAudioError, OSError, ValueError) as exc:
+            self._running = False
             self._close_streams()
+            self.last_error = None
             raise AudioError(_friendly(exc)) from exc
+        self._running = True  # yalnızca tüm akışlar başladıktan sonra
 
     def stop(self) -> None:
         self._running = False
@@ -111,10 +113,17 @@ class LiveSession:
 
     # --------------------------------------------------------- audio callbacks
     def _callback(self, indata, outdata, frames, time, status) -> None:
-        outdata[:, 0] = self._process(indata[:, 0])
+        try:
+            outdata[:, 0] = self._process(indata[:, 0])
+        except Exception:  # noqa: BLE001 — geri çağrıdan istisna sızarsa akış ölür
+            outdata[:, 0] = indata[:, 0]
+            self._note_error()
 
     def _input_callback(self, indata, frames, time, status) -> None:
-        self._process(indata[:, 0])
+        try:
+            self._process(indata[:, 0])
+        except Exception:  # noqa: BLE001
+            self._note_error()
 
     def _monitor_callback(self, outdata, frames, time, status) -> None:
         ring = self._monitor_ring
@@ -126,32 +135,42 @@ class LiveSession:
     def _process(self, x: np.ndarray) -> np.ndarray:
         try:
             y = self.processor.process(x)
-        except Exception as exc:  # noqa: BLE001 — ses asla kesilmemeli
+        except Exception:  # noqa: BLE001 — ses asla kesilmemeli
             y = np.asarray(x, dtype=np.float32)
+            self._note_error()
+        try:  # yan işler: biri bozulsa bile işlenmiş ses çıkışa gider
+            self.recorder.push(y)
+            ring = self._monitor_ring
+            if ring is not None:
+                ring.write(y)
+            self.input_level = float(np.sqrt(np.mean(np.square(x))))
+            self.output_level = float(np.sqrt(np.mean(np.square(y))))
+        except Exception:  # noqa: BLE001
             if self.last_error is None:
-                self.last_error = f"Ses işleme hatası, ses değiştirilmeden geçiriliyor ({exc})."
-        self.recorder.push(y)
-        ring = self._monitor_ring
-        if ring is not None:
-            ring.write(y)
-        self.input_level = float(np.sqrt(np.mean(np.square(x))))
-        self.output_level = float(np.sqrt(np.mean(np.square(y))))
+                self.last_error = "Kayıt veya kulaklık çıkışında hata oluştu; canlı ses devam ediyor."
         return y
+
+    def _note_error(self) -> None:
+        if self.last_error is None:
+            self.last_error = ("Ses efekti çalışmadı; sesiniz DEĞİŞTİRİLMEDEN gönderiliyor. "
+                               "Canlı'yı kapatıp tekrar açın.")
 
     def _on_finished(self) -> None:
         if self._running:  # kullanıcı durdurmadı → cihaz koptu
+            # Önce mesaj, sonra bayrak: arayüz "durdu" görürse mesaj hazır olsun.
+            self.last_error = ("Ses cihazı bağlantısı kesildi. Cihazı takıp programı "
+                               "yeniden başlatın.")
             self._running = False
-            self.last_error = "Ses cihazı bağlantısı kesildi. Cihazı kontrol edip tekrar açın."
 
     # ----------------------------------------------------------------- private
     def _close_streams(self) -> None:
         streams, self._streams = self._streams, []
         for stream in streams:
-            try:
-                stream.stop()
-                stream.close()
-            except (sd.PortAudioError, OSError):
-                pass  # zaten kapanmış/kopmuş cihaz
+            for action in (stream.stop, stream.close):
+                try:
+                    action()
+                except (sd.PortAudioError, OSError):
+                    pass  # zaten kapanmış/kopmuş cihaz; kapatmaya devam et
 
 
 def _smoke() -> int:

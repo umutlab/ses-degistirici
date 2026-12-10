@@ -37,3 +37,13 @@ def test_stylesheet_uses_palette():
 def test_every_icon_file_exists():
     for name in theme.ICON_NAMES:
         assert (theme.ASSETS / "icons" / f"{name}.svg").is_file(), name
+
+
+def test_error_text_readable_on_cards():
+    assert contrast(theme.COLORS["error_text"], theme.COLORS["surface"]) >= 4.5
+    assert contrast(theme.COLORS["error_text"], theme.COLORS["bg"]) >= 4.5
+
+
+@pytest.mark.parametrize("bg", ["surface", "bg"])
+def test_control_borders_meet_non_text_contrast(bg):
+    assert contrast(theme.COLORS["border"], theme.COLORS[bg]) >= 3.0

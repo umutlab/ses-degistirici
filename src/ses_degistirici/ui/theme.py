@@ -19,9 +19,10 @@ COLORS: dict[str, str] = {
     "on_record": "#0F0F23",
     "warning": "#F59E0B",
     "on_warning": "#0F0F23",
+    "error_text": "#F87171",
     "text": "#F8FAFC",
     "muted": "#CBD5E1",
-    "border": "#3B3780",
+    "border": "#7470C4",
     "focus": "#A5B4FC",
 }
 
@@ -73,7 +74,7 @@ def stylesheet() -> str:
     QLabel#Title {{ font-family: {HEADING_FONTS}; font-size: 20px; letter-spacing: 1px; }}
     QLabel#Muted, QLabel#Latency {{ color: {c['muted']}; }}
     QLabel#SectionLabel {{ color: {c['muted']}; font-size: 13px; font-weight: 600; }}
-    QLabel#Error {{ color: {c['record']}; font-weight: 600; }}
+    QLabel#Error {{ color: {c['error_text']}; font-weight: 600; }}
     QFrame#Card {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 14px; }}
     QFrame#Card QLabel, QFrame#Card QCheckBox {{ background: transparent; }}
     QFrame#Warning {{ background: {c['warning']}; border-radius: 12px; }}

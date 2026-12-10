@@ -62,3 +62,45 @@ def test_write_error_stops_recording_and_keeps_valid_file(tmp_path, monkeypatch)
     assert not rec.is_recording
     assert rec.error is not None and "Kayıt durdu" in rec.error
     assert sf.info(str(path)).frames > 0
+
+
+def test_real_libsndfile_write_error_is_reported(tmp_path, monkeypatch):
+    # soundfile hata türü OSError değil LibsndfileError (RuntimeError) — gerçek disk hatası.
+    rec = Recorder(tmp_path)
+    rec.start()
+
+    def failing_write(self, data):
+        raise sf.LibsndfileError(2, "Write failed: ")
+
+    monkeypatch.setattr(recorder_module.sf.SoundFile, "write", failing_write)
+    push_seconds(rec, 0.2)
+    deadline = time.time() + 2
+    while rec.is_recording and time.time() < deadline:
+        time.sleep(0.02)
+    assert not rec.is_recording
+    assert rec.error and "Kayıt durdu" in rec.error
+
+
+def test_start_in_unwritable_folder_raises_friendly_error(tmp_path, monkeypatch):
+    def failing_open(*a, **k):
+        raise sf.LibsndfileError(2, "Error opening file: ")
+
+    monkeypatch.setattr(recorder_module.sf, "SoundFile", failing_open)
+    rec = Recorder(tmp_path)
+    with pytest.raises(recorder_module.RecorderError) as exc:
+        rec.start()
+    assert "Kayıt başlatılamadı" in exc.value.user_message
+    assert not rec.is_recording
+
+
+def test_restart_after_stop_writes_two_valid_files(tmp_path):
+    rec = Recorder(tmp_path)
+    first = rec.start()
+    push_seconds(rec, 0.2)
+    rec.stop()
+    time.sleep(1.1)  # farklı saniye → farklı ad
+    second = rec.start()
+    push_seconds(rec, 0.3)
+    rec.stop()
+    assert first != second
+    assert sf.info(str(first)).frames > 0 and sf.info(str(second)).frames > 0

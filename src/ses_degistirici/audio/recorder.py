@@ -15,6 +15,13 @@ from .ring_buffer import RingBuffer
 
 _DRAIN_INTERVAL_S = 0.05
 _BUFFER_SECONDS = 10
+_JOIN_TIMEOUT_S = 5.0
+
+
+class RecorderError(Exception):
+    def __init__(self, user_message: str) -> None:
+        super().__init__(user_message)
+        self.user_message = user_message
 
 
 class Recorder:
@@ -26,7 +33,6 @@ class Recorder:
         self._recording = False
         self._samples = 0
         self._path: Path | None = None
-        self._file: sf.SoundFile | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -39,21 +45,35 @@ class Recorder:
         return self._samples / self.sample_rate
 
     def start(self) -> Path:
+        """Yeni kayıt açar. Açılamazsa `RecorderError` (Türkçe mesajlı) fırlatır."""
         if self._recording:
             return self._path
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self._path = self._unique_path()
-        self._file = sf.SoundFile(
-            str(self._path), "w", samplerate=self.sample_rate, channels=1, subtype="PCM_16"
-        )
+        self._join_previous()
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            path = self._unique_path()
+            file = sf.SoundFile(
+                str(path), "w", samplerate=self.sample_rate, channels=1, subtype="PCM_16"
+            )
+        except (OSError, sf.SoundFileError) as exc:
+            raise RecorderError(
+                f"Kayıt başlatılamadı: {self.folder} klasörüne yazılamıyor. "
+                "Klasör izinlerini veya Windows 'Denetimli klasör erişimi' ayarını kontrol edin."
+            ) from exc
+        self._path = path
         self.error = None
         self._samples = 0
+        # Her kayıt kendi tamponu, dosyası ve durdurma bayrağıyla çalışır: eski bir
+        # yazıcı iş parçacığı yenisinin dosyasına asla dokunamaz.
         self._ring = RingBuffer(self.sample_rate * _BUFFER_SECONDS)
-        self._stop.clear()
+        self._stop = threading.Event()
         self._recording = True
-        self._thread = threading.Thread(target=self._writer_loop, name="recorder", daemon=True)
+        self._thread = threading.Thread(
+            target=self._writer_loop, args=(file, self._ring, self._stop),
+            name="recorder", daemon=True,
+        )
         self._thread.start()
-        return self._path
+        return path
 
     def push(self, block: np.ndarray) -> None:
         if self._recording:
@@ -61,12 +81,11 @@ class Recorder:
             self._samples += len(block)
 
     def stop(self) -> Path | None:
+        was_recording = self._recording or self._thread is not None
         self._recording = False
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
-        return self._path
+        self._join_previous()
+        return self._path if was_recording else None
 
     # ----------------------------------------------------------------- private
     def _unique_path(self) -> Path:
@@ -78,22 +97,30 @@ class Recorder:
             counter += 1
         return path
 
-    def _writer_loop(self) -> None:
+    def _join_previous(self) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout=_JOIN_TIMEOUT_S)
+            self._thread = None
+
+    def _writer_loop(self, file: sf.SoundFile, ring: RingBuffer, stop: threading.Event) -> None:
         try:
-            while not self._stop.wait(_DRAIN_INTERVAL_S):
-                self._drain()
-            self._drain()
-        except OSError as exc:
-            self.error = f"Kayıt durdu: dosyaya yazılamadı ({exc.strerror or exc})."
+            while not stop.wait(_DRAIN_INTERVAL_S):
+                _drain(ring, file)
+            _drain(ring, file)
+        except (OSError, sf.SoundFileError, AssertionError):
+            # Önce hata, sonra bayrak: arayüz "durdu" görürse mesaj hazır olsun.
+            self.error = "Kayıt durdu: dosyaya yazılamadı (disk dolu veya erişim engellendi)."
             self._recording = False
         finally:
-            if self._file is not None:
-                self._file.close()
-                self._file = None
+            try:
+                file.close()
+            except (OSError, sf.SoundFileError):
+                pass  # başlık yazılamadı; yukarıdaki hata zaten bildirildi
 
-    def _drain(self) -> None:
-        n = self._ring.available
-        if n:
-            buf = np.empty(n, dtype=np.float32)
-            self._ring.read_into(buf)
-            self._file.write(buf)
+
+def _drain(ring: RingBuffer, file: sf.SoundFile) -> None:
+    n = ring.available
+    if n:
+        buf = np.empty(n, dtype=np.float32)
+        ring.read_into(buf)
+        file.write(buf)

@@ -15,6 +15,7 @@ exe = EXE(
     exclude_binaries=True,
     name="SesDegistirici",
     console=False,
+    upx=False,  # UPX imzasız exe'lerde antivirüs yanlış alarmını artırır
     icon=str(ROOT / "assets" / "icon.ico"),
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="SesDegistirici")
+coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="SesDegistirici")
