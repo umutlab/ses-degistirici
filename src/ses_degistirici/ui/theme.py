@@ -97,11 +97,11 @@ def stylesheet() -> str:
     QToolButton#ModeCard:checked:hover {{ background: {c['accent_hover']}; }}
 
     QPushButton#PowerButton {{
-        font-family: {HEADING_FONTS}; font-size: 17px; border-radius: 28px; padding: 12px 28px;
+        font-family: {HEADING_FONTS}; font-size: 17px; border-radius: 22px; padding: 12px 28px;
     }}
     QPushButton#PowerButton:checked {{ background: {c['live']}; color: {c['on_live']}; border-color: {c['live']}; }}
 
-    QPushButton#RecordButton {{ font-family: {HEADING_FONTS}; border-radius: 22px; padding: 8px 20px; }}
+    QPushButton#RecordButton {{ font-family: {HEADING_FONTS}; border-radius: 18px; padding: 8px 20px; }}
     QPushButton#RecordButton:checked {{ background: {c['record']}; color: {c['on_record']}; border-color: {c['record']}; }}
 
     QPushButton#WarningButton {{ background: {c['on_warning']}; color: {c['text']}; border: none; }}
@@ -115,17 +115,21 @@ def stylesheet() -> str:
         background: {c['surface']}; selection-background-color: {c['accent']}; border: 1px solid {c['border']};
     }}
 
+    QWidget#Plain, QSlider {{ background: transparent; }}
+    QToolButton::menu-indicator {{ image: none; width: 0; }}
+    QToolButton {{ border: 1px solid transparent; border-radius: 10px; }}
+    QToolButton:hover, QToolButton:focus {{ border-color: {c['accent_hover']}; }}
     QSlider::groove:horizontal {{ height: 6px; background: {c['border']}; border-radius: 3px; }}
     QSlider::sub-page:horizontal {{ background: {c['accent_hover']}; border-radius: 3px; }}
     QSlider::handle:horizontal {{
         background: {c['text']}; width: 20px; height: 20px; margin: -7px 0; border-radius: 10px;
     }}
-    QSlider:focus::handle:horizontal {{ background: {c['focus']}; }}
+    QSlider::handle:horizontal:focus {{ background: {c['focus']}; }}
 
     QCheckBox {{ spacing: 8px; }}
     QCheckBox::indicator {{ width: 20px; height: 20px; border-radius: 5px; border: 2px solid {c['border']}; background: {c['bg']}; }}
     QCheckBox::indicator:checked {{ background: {c['accent_hover']}; border-color: {c['accent_hover']}; }}
-    QCheckBox:focus::indicator {{ border-color: {c['focus']}; }}
+    QCheckBox::indicator:focus {{ border-color: {c['focus']}; }}
 
     QToolTip {{ background: {c['surface']}; color: {c['text']}; border: 1px solid {c['border']}; }}
     """
