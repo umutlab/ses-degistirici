@@ -51,7 +51,7 @@ Program dijital olarak imzalanmadığı için Windows SmartScreen uyarı verebil
 
 ## Sık sorulan sorular
 
-**Gecikme ne kadar?** Mikrofondan çıkışa yaklaşık 40–60 ms; kalın seslerde biraz daha fazladır. Canlıyken
+**Gecikme ne kadar?** Mikrofondan çıkışa yaklaşık 50–70 ms; kalın seslerde biraz daha fazladır. Canlıyken
 ekranda yazar.
 
 **Discord sesimi duymuyor.** Discord'da giriş cihazı `CABLE Output`, programda çıkış `CABLE Input`

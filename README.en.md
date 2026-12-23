@@ -49,7 +49,7 @@ The app finds the vibration period of your voice, takes each period as a small g
 again at the spacing of the new pitch (PSOLA). Grains are also read faster or slower, which moves the
 **timbre** (formants) independently of pitch, so the girl voice does not turn into a "chipmunk". The engine's
 delay depends on your pitch: about 12 ms at 200 Hz and 25 ms at 100 Hz. Microphone to output is roughly
-40–60 ms in total.
+50–70 ms in total.
 
 Built with Rust, Windows WASAPI and egui.
 

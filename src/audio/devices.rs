@@ -1,6 +1,7 @@
 //! Ses cihazlarını listeleme, takılıp çıkarılmalarını izleme ve sanal kablo (VB-Cable) bulma.
 
-use std::sync::mpsc::{self, Receiver};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -90,7 +91,8 @@ impl DeviceWatcher {
             on_change();
         };
         let spawned = std::thread::Builder::new().name("cihaz-izleyici".into()).spawn(move || {
-            if let Err(error) = watch(&publish) {
+            let result = catch_unwind(AssertUnwindSafe(|| watch(&publish)));
+            if let Err(error) = result.unwrap_or_else(|_| Err(AudioError::Other("cihaz izleyici durdu".into()))) {
                 publish(Err(error));
             }
         });
@@ -123,8 +125,9 @@ fn watch(publish: &impl Fn(Result<DeviceList, AudioError>)) -> Result<(), AudioE
     callbacks.set_device_state_callback(move |_, _| state());
     callbacks.set_default_device_callback(move |_, _, _| default());
     let enumerator = DeviceEnumerator::new()?;
-    // Bildirim aboneliği bu değişken yaşadığı sürece geçerlidir.
-    let _registration = enumerator.register_notification_callback(callbacks)?;
+    // Abonelik bu değişken yaşadığı sürece geçerlidir. Abone olunamazsa liste düzenli aralıkla taranır.
+    let registration = enumerator.register_notification_callback(callbacks);
+    let interval = if registration.is_ok() { Duration::from_secs(3600) } else { Duration::from_secs(3) };
 
     let mut previous = None;
     loop {
@@ -133,7 +136,7 @@ fn watch(publish: &impl Fn(Result<DeviceList, AudioError>)) -> Result<(), AudioE
             previous = Some(current.clone());
             publish(current);
         }
-        if changes.recv().is_err() {
+        if changes.recv_timeout(interval) == Err(RecvTimeoutError::Disconnected) {
             return Ok(());
         }
         settle(&changes);

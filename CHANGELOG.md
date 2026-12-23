@@ -26,7 +26,12 @@ Program Python'dan Rust'a taşındı ve ses motoru baştan yazıldı. Ayarların
 - Program iki kez açılabiliyor, iki kopya aynı anda kabloya ses gönderebiliyordu.
 - Kulaklık çıkarılınca Discord'a giden ses de kesiliyordu.
 
+- Ayar dosyası okunamadığında sessizce varsayılanlarla eziliyordu; artık yedeği saklanıyor ve bildiriliyor.
+- Ses cihazı hata vermeden susarsa program bunu birkaç saniyede fark edip yeniden bağlanıyor.
+
 **Güvenlik**
 
+- Exe'nin yanına bırakılmış sahte bir DLL artık yüklenmiyor; Windows kitaplıkları yalnızca System32'den alınıyor.
+- İndirilen dosyanın bu depodan derlendiği doğrulanabiliyor: `gh attestation verify <zip> --repo umutlab/ses-degistirici`.
 - Yayın ve test adımlarındaki eylemler sabit sürüme (commit) bağlandı; üçüncü taraf yayın eylemi kaldırıldı.
 - Bağımlılıklar `Cargo.lock` ile sabit ve her değişiklikte bilinen açıklara karşı taranıyor.

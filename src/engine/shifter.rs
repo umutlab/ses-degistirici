@@ -97,6 +97,8 @@ impl Shifter {
     fn advance_marks(&mut self, period: f32) {
         let newest_usable = self.now as f64 - f64::from(period) - 3.0;
         let mut mark = match self.mark {
+            // Periyot birden uzadıysa işaretin çevresi henüz gelmemiş olabilir: bir önceki darbeye dön.
+            Some(m) if m > newest_usable => (m - f64::from(period)).min(newest_usable),
             Some(m) if m > newest_usable - 3.0 * f64::from(period) => m,
             _ => self.find_onset(period),
         };

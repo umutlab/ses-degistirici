@@ -100,6 +100,12 @@ impl Recorder {
         self.active.as_ref().is_some_and(|a| a.finished.load(Ordering::Acquire))
     }
 
+    /// Yazıcının kendiliğinden durmasını (disk doldu, süre bitti) taklit eder.
+    #[cfg(test)]
+    pub fn end_for_test(&self) {
+        self.tap.install(None);
+    }
+
     pub fn elapsed(&self) -> Duration {
         let samples = self.active.as_ref().map_or(0, |a| a.samples.load(Ordering::Relaxed));
         Duration::from_secs(samples / SAMPLE_RATE as u64)

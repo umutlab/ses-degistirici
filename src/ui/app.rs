@@ -23,8 +23,11 @@ pub const WINDOW_SIZE: [f32; 2] = [460.0, 800.0];
 const CABLE_URL: &str = "https://vb-audio.com/Cable/";
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 const RETRY_DELAY: Duration = Duration::from_secs(1);
-/// Cihaz listede göründüğü hâlde açılmıyorsa bu kadar denenir; sonra yalnızca takma/çıkarma beklenir.
-const MAX_RETRIES: u32 = 5;
+/// Cihaz bu kadar denemede açılmazsa daha seyrek denenir.
+const QUICK_RETRIES: u32 = 5;
+const SLOW_RETRY_DELAY: Duration = Duration::from_secs(5);
+/// Kulaklığı yeniden açmak canlıyı bir an keser; takılıp çıkarılmadıkça en çok bu kadar denenir.
+const MONITOR_RETRIES: u32 = 2;
 const PITCH_HOLD: Duration = Duration::from_millis(400);
 /// Bundan sessiz girişte (≈ -40 dB) perde gösterilmez: oda gürültüsünün "perdesi" kafa karıştırır.
 const PITCH_MIN_PEAK: f32 = 0.01;
@@ -34,7 +37,7 @@ enum Live {
     On(LiveSession),
     /// Cihaz koptu; kullanıcı kapatana dek geri gelmesi beklenir.
     Waiting {
-        retry_at: Option<Instant>,
+        retry_at: Instant,
     },
 }
 
@@ -92,16 +95,22 @@ pub struct App {
     settings: Settings,
     settings_path: PathBuf,
     save_at: Option<Instant>,
+    /// Diske yazılmamış değişiklik var (yazma başarısız olduysa çıkışta yeniden denenir).
+    unsaved: bool,
     watcher: Option<DeviceWatcher>,
     /// İlk tarama bitene dek `None`.
     devices: Option<DeviceList>,
     chosen: Chosen,
     live: Live,
     retries: u32,
-    monitor_down: bool,
+    /// Kulaklık koptuysa yeniden denenecek zaman.
+    monitor_retry_at: Option<Instant>,
+    monitor_retries: u32,
     recorder: Recorder,
     /// Canlıyı kayıt düğmesi açtıysa kayıt bitince canlı da kapanır.
     live_for_recording: bool,
+    /// Kayıt sürerken cihaz koptu: dosyada o süre yok.
+    recording_gap: bool,
     notice: Option<Notice>,
     saved: Option<String>,
     guide_open: bool,
@@ -121,22 +130,30 @@ impl App {
     /// Cihaz izlemeden kurar: testler ve ekran görüntüleri cihaz listesini kendisi verir.
     fn without_devices(ctx: &egui::Context, settings_path: PathBuf, recordings: PathBuf) -> Self {
         theme::install(ctx);
-        let settings = settings::load(&settings_path);
+        let (settings, damaged) = settings::load_keeping_damaged(&settings_path);
+        let strings = Strings::of(settings.language);
+        let notice = damaged.map(|file| Notice {
+            tone: Tone::Warning,
+            text: fill(strings.settings_damaged, &file.display().to_string()),
+        });
         App {
-            strings: Strings::of(settings.language),
+            strings,
             guide_open: !settings.first_run_done,
             settings,
             settings_path,
             save_at: None,
+            unsaved: false,
             watcher: None,
             devices: None,
             chosen: Chosen::default(),
             live: Live::Off,
             retries: 0,
-            monitor_down: false,
+            monitor_retry_at: None,
+            monitor_retries: 0,
             recorder: Recorder::new(recordings),
             live_for_recording: false,
-            notice: None,
+            recording_gap: false,
+            notice,
             saved: None,
             display: Display::default(),
             demo: None,
@@ -166,7 +183,7 @@ impl App {
         }
         self.poll_live();
         if self.recorder.ended_by_itself() {
-            self.finish_recording();
+            self.end_recording();
         }
         if self.save_at.is_some_and(|at| Instant::now() >= at) {
             self.save_now();
@@ -188,25 +205,36 @@ impl App {
 
         // Canlıyken seçim sabittir: kopan mikrofonun yerine habersizce başkası (ör. web kamerası) açılmaz.
         if matches!(self.live, Live::Off) {
-            let absent = [(&s.input_name, saved_mic.is_none()), (&s.output_name, saved_out.is_none() && !s.output_off)]
-                .into_iter()
-                .find_map(|(name, missing)| name.clone().filter(|_| missing));
-            self.chosen = Chosen {
+            let chosen = Chosen {
                 microphone: saved_mic.or(list.microphones.first()).cloned(),
                 // Kayıtlı çıkış yoksa yalnızca sanal kabloya geçilir; hoparlöre asla kendiliğinden ses verilmez.
                 output: if s.output_off { None } else { saved_out.or(list.cable()).cloned() },
-                monitor: saved_monitor.or(speakers.first().copied()).cloned(),
+                // Kayıtlı kulaklık yoksa ses hoparlöre kaymaz: mikrofona geri dönüp çınlar.
+                monitor: if s.monitor_name.is_some() { saved_monitor } else { speakers.first().copied() }.cloned(),
             };
+            // Kayıtlı cihazın yerine başkası geldiği an (ilk taramada ya da sonradan) söylenir.
             let first_scan = self.devices.is_none();
-            if let Some(name) = absent.filter(|_| first_scan) {
-                self.notice = Some(Notice { tone: Tone::Warning, text: fill(self.strings.fallback, &name) });
-            }
+            let roles = [
+                (true, &s.input_name, saved_mic, &self.chosen.microphone, &chosen.microphone),
+                (!s.output_off, &s.output_name, saved_out, &self.chosen.output, &chosen.output),
+                (s.monitor_on, &s.monitor_name, saved_monitor, &self.chosen.monitor, &chosen.monitor),
+            ];
+            let notice = roles.into_iter().find_map(|(used, name, saved, old, new)| {
+                let name = name.as_ref().filter(|_| used && saved.is_none() && (first_scan || old != new))?;
+                let template = if new.is_some() { self.strings.fallback } else { self.strings.absent };
+                Some(Notice { tone: Tone::Warning, text: fill(template, name) })
+            });
+            self.chosen = chosen;
+            self.notice = notice.or(self.notice.take());
         }
         self.devices = Some(list);
         self.retries = 0;
         match self.live {
-            Live::Waiting { .. } => self.live = Live::Waiting { retry_at: Some(Instant::now() + RETRY_DELAY / 2) },
-            Live::On(_) if self.monitor_down && self.all_present() => self.open_session(),
+            Live::Waiting { .. } => self.live = Live::Waiting { retry_at: Instant::now() + RETRY_DELAY / 2 },
+            Live::On(_) if self.monitor_retries > 0 => {
+                self.monitor_retries = 0;
+                self.monitor_retry_at = Some(Instant::now() + RETRY_DELAY / 2);
+            }
             Live::On(_) | Live::Off => {}
         }
     }
@@ -219,11 +247,15 @@ impl App {
         })
     }
 
-    fn all_present(&self) -> bool {
+    /// Mikrofon ve çıkış takılı mı? "Kendimi duy" isteğe bağlıdır, Discord'a giden sesi bekletmez.
+    fn main_devices_present(&self) -> bool {
         let (Some(list), Some(route)) = (&self.devices, self.route()) else { return false };
-        let has = |all: &[Device], wanted: &Device| all.iter().any(|d| d.id == wanted.id);
-        has(&list.microphones, &route.microphone)
-            && [&route.output, &route.monitor].into_iter().flatten().all(|d| has(&list.outputs, d))
+        is_in(&list.microphones, &route.microphone) && route.output.is_none_or(|d| is_in(&list.outputs, &d))
+    }
+
+    fn monitor_present(&self) -> bool {
+        let monitor = self.route().and_then(|route| route.monitor);
+        matches!((&self.devices, monitor), (Some(list), Some(d)) if is_in(&list.outputs, &d))
     }
 
     fn params(&self) -> VoiceParams {
@@ -237,6 +269,7 @@ impl App {
     fn start_live(&mut self) {
         self.notice = None;
         self.retries = 0;
+        self.monitor_retries = 0;
         if self.chosen.microphone.is_none() {
             self.show_error(self.strings.no_microphone.into());
             return;
@@ -246,7 +279,7 @@ impl App {
 
     fn open_session(&mut self) {
         if let Some(route) = self.route() {
-            self.monitor_down = false;
+            self.monitor_retry_at = None;
             self.live = Live::On(LiveSession::start(route, self.params(), self.recorder.tap()));
         }
     }
@@ -255,11 +288,11 @@ impl App {
         self.live = Live::Off;
         self.live_for_recording = false;
         self.display = Display::default();
-        self.finish_recording();
         // Canlıyken ertelenen cihaz seçimi güncellemesi
         if let Some(list) = self.devices.clone() {
             self.devices_changed(list);
         }
+        self.finish_recording(); // en son: kayıt hatası başka bir iletinin altında kalmasın
     }
 
     fn toggle_live(&mut self) {
@@ -270,33 +303,46 @@ impl App {
         match &self.live {
             Live::Off => {}
             Live::Waiting { retry_at } => {
-                if retry_at.is_some_and(|at| Instant::now() >= at) {
-                    if self.all_present() {
-                        self.open_session();
-                    } else {
-                        self.live = Live::Waiting { retry_at: None };
-                    }
+                if Instant::now() >= *retry_at && self.main_devices_present() {
+                    self.open_session();
                 }
             }
             Live::On(session) => {
                 if let Some(error) = session.take_monitor_error() {
-                    self.monitor_down = true;
+                    self.monitor_retries += 1;
+                    self.monitor_retry_at =
+                        (self.monitor_retries <= MONITOR_RETRIES).then(|| Instant::now() + SLOW_RETRY_DELAY);
                     let detail = self.strings.audio_error(&error);
                     self.notice =
                         Some(Notice { tone: Tone::Warning, text: fill(self.strings.monitor_failed, &detail) });
                 }
                 match session.status() {
                     Status::Starting => {}
-                    Status::Running => self.display.update(session.meters()),
+                    Status::Running => {
+                        self.display.update(session.meters());
+                        if self.monitor_retry_at.is_some_and(|at| Instant::now() >= at) {
+                            self.monitor_retry_at = None;
+                            if self.monitor_present() {
+                                self.notice = None;
+                                self.open_session();
+                            }
+                        }
+                    }
                     Status::Failed(AudioError::DeviceLost) => {
                         self.retries += 1;
-                        let retry_at = (self.retries <= MAX_RETRIES).then(|| Instant::now() + RETRY_DELAY);
-                        self.live = Live::Waiting { retry_at };
+                        let delay = if self.retries <= QUICK_RETRIES { RETRY_DELAY } else { SLOW_RETRY_DELAY };
+                        self.live = Live::Waiting { retry_at: Instant::now() + delay };
+                        self.recording_gap = true;
                         self.display = Display::default();
                     }
                     Status::Failed(error) => {
+                        self.notice = None;
                         self.stop_live();
-                        self.show_error(self.strings.audio_error(&error));
+                        let mut text = self.strings.audio_error(&error);
+                        if let Some(Notice { tone: Tone::Error, text: recording }) = &self.notice {
+                            text = format!("{text}\n{recording}");
+                        }
+                        self.show_error(text);
                     }
                 }
             }
@@ -320,11 +366,7 @@ impl App {
 
     fn toggle_recording(&mut self) {
         if self.recorder.is_recording() {
-            let close_live = self.live_for_recording;
-            self.finish_recording();
-            if close_live {
-                self.stop_live();
-            }
+            self.end_recording();
             return;
         }
         let was_live = self.is_live();
@@ -335,6 +377,7 @@ impl App {
             }
         }
         self.saved = None;
+        self.recording_gap = false;
         match self.recorder.start() {
             Ok(()) => self.live_for_recording = !was_live,
             Err(error) => {
@@ -346,12 +389,24 @@ impl App {
         }
     }
 
+    /// Kaydı bitirir; mikrofonu yalnızca kayıt için açtıysak onu da kapatır.
+    fn end_recording(&mut self) {
+        if self.live_for_recording { self.stop_live() } else { self.finish_recording() }
+    }
+
     fn finish_recording(&mut self) {
+        if !self.recorder.is_recording() {
+            return;
+        }
         match self.recorder.stop() {
-            None => {}
+            None => {
+                let text = self.strings.nothing_recorded.into();
+                self.notice = Some(Notice { tone: Tone::Warning, text });
+            }
             Some(Ok(done)) => {
                 let name = done.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let template = if done.dropped == 0 { self.strings.saved } else { self.strings.saved_with_gaps };
+                let whole = done.dropped == 0 && !self.recording_gap;
+                let template = if whole { self.strings.saved } else { self.strings.saved_with_gaps };
                 self.saved = Some(fill(template, &name));
             }
             Some(Err(error)) => self.show_error(self.strings.record_error(&error)),
@@ -363,13 +418,15 @@ impl App {
     }
 
     fn schedule_save(&mut self) {
+        self.unsaved = true;
         self.save_at = Some(Instant::now() + SAVE_DELAY);
     }
 
     fn save_now(&mut self) {
         self.save_at = None;
-        if let Err(error) = settings::save(&self.settings_path, &self.settings) {
-            self.show_error(fill(self.strings.settings_failed, &error.to_string()));
+        match settings::save(&self.settings_path, &self.settings) {
+            Ok(()) => self.unsaved = false,
+            Err(error) => self.show_error(fill(self.strings.settings_failed, &error.to_string())),
         }
     }
 
@@ -526,13 +583,18 @@ impl App {
         if matches!(self.live, Live::Waiting { .. }) {
             return s.live_waiting_hint.into();
         }
-        let Some(output) = &self.chosen.output else { return s.sending_nowhere.into() };
-        let mut text = fill(s.sending_to, short_name(&output.name));
-        let latency = self.demo.map_or(self.display.latency_ms, |m| m.latency_ms);
-        if latency > 0.0 {
-            text += &format!(" · ≈ {latency:.0} ms");
+        let mut text = self.chosen.output.as_ref().map_or_else(
+            || s.sending_nowhere.to_owned(),
+            |output| {
+                let latency = self.demo.map_or(self.display.latency_ms, |m| m.latency_ms);
+                let to = fill(s.sending_to, short_name(&output.name));
+                if latency > 0.0 { format!("{to} · ≈ {latency:.0} ms") } else { to }
+            },
+        );
+        if self.params().is_identity() {
+            text = format!("{text}\n{}", s.own_voice);
         }
-        if self.params().is_identity() { format!("{text}\n{}", s.own_voice) } else { text }
+        text
     }
 
     fn voice_card(&mut self, ui: &mut Ui) {
@@ -735,9 +797,17 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.live = Live::Off;
+        self.notice = None;
         self.finish_recording();
-        if self.save_at.is_some() {
+        let recording_error = self.notice.take();
+        if self.unsaved {
             self.save_now();
+        }
+        // Pencere kapandı: bu saatten sonraki hatalar ancak ayrı bir kutuyla görülebilir.
+        for notice in [recording_error, self.notice.take()].into_iter().flatten() {
+            if notice.tone == Tone::Error {
+                crate::platform::error_box(&notice.text);
+            }
         }
     }
 }
@@ -796,6 +866,10 @@ fn device_combo<'a>(
     let spoken = format!("{label}: {shown}");
     response.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &spoken));
     picked
+}
+
+fn is_in(devices: &[Device], wanted: &Device) -> bool {
+    devices.iter().any(|d| d.id == wanted.id)
 }
 
 fn identity(device: Option<&Device>) -> (Option<String>, Option<String>) {
@@ -927,11 +1001,11 @@ mod tests {
         f.press(Key::Space);
         f.wait_until(|app| !matches!(app.live, Live::On(_)));
         // Var olmayan cihaz kimliği: ya "bulunamadı" (bekle) ya da başka hata (kapat ve bildir).
-        f.app().live = Live::Waiting { retry_at: None };
+        f.app().live = Live::Waiting { retry_at: Instant::now() };
         let list = DeviceList { microphones: vec![device("cam", "Kamera")], ..devices(true) };
         f.app().devices_changed(list);
         assert_eq!(f.app().chosen.microphone.as_ref().unwrap().id, "mic");
-        assert!(!f.app().all_present());
+        assert!(!f.app().main_devices_present());
         f.step();
         f.click("Cihaz bekleniyor"); // kullanıcı vazgeçebilir
         assert!(matches!(f.app().live, Live::Off));
@@ -958,6 +1032,67 @@ mod tests {
         list.microphones.push(device("usb", "USB Mikrofon"));
         f.app().devices_changed(list);
         assert_eq!(f.app().chosen.microphone.as_ref().unwrap().id, "usb");
+    }
+
+    #[test]
+    fn missing_headphones_never_turn_into_speakers() {
+        let settings = Settings { monitor_on: true, monitor_name: Some("Kulaklık".into()), ..ready() };
+        let mut list = devices(true);
+        list.outputs.push(device("head", "Kulaklık"));
+        let mut f = Fixture::new(&settings, list);
+        assert_eq!(f.app().chosen.monitor.as_ref().unwrap().id, "head");
+        assert!(f.app().notice.is_none());
+        f.app().devices_changed(devices(true)); // program açıkken çıkarıldı
+        assert_eq!(f.app().chosen.monitor, None);
+        f.step();
+        f.harness.get_by_label_contains("Kulaklık bağlı değil");
+    }
+
+    #[test]
+    fn a_microphone_unplugged_while_off_is_announced() {
+        let settings = Settings { input_name: Some("Mikrofon (Test)".into()), ..ready() };
+        let mut f = Fixture::new(&settings, devices(true));
+        assert!(f.app().notice.is_none());
+        f.app().devices_changed(DeviceList { microphones: vec![device("cam", "Kamera")], ..devices(true) });
+        f.step();
+        f.harness.get_by_label_contains("Mikrofon (Test) bağlı değil");
+    }
+
+    #[test]
+    fn missing_headphones_do_not_hold_back_the_main_output() {
+        let mut f = Fixture::new(&ready(), devices(true));
+        f.app().settings.monitor_on = true;
+        f.app().chosen.monitor = Some(device("head", "Kulaklık"));
+        assert!(f.app().main_devices_present() && !f.app().monitor_present());
+    }
+
+    #[test]
+    fn a_recording_that_ends_by_itself_closes_the_microphone_it_opened() {
+        let mut f = Fixture::new(&ready(), devices(true));
+        f.app().recorder.start().unwrap();
+        f.app().live = Live::Waiting { retry_at: Instant::now() + Duration::from_secs(60) };
+        f.app().live_for_recording = true;
+        f.app().recorder.end_for_test();
+        f.wait_until(|app| !app.recorder.is_recording());
+        assert!(!f.app().is_live());
+        f.harness.get_by_label_contains("hiç ses gelmedi");
+    }
+
+    #[test]
+    fn a_damaged_settings_file_is_kept_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{bozuk").unwrap();
+        let app = App::without_devices(&egui::Context::default(), path, dir.path().into());
+        assert!(app.notice.unwrap().text.contains("settings.bozuk.json"));
+    }
+
+    #[test]
+    fn zero_intensity_warns_that_the_voice_is_unchanged() {
+        let mut f = Fixture::new(&Settings { intensity: 0.0, ..ready() }, devices(false));
+        f.app().demo = Some(Meters::default()); // "canlı" görünümü, gerçek cihaz olmadan
+        f.step();
+        f.harness.get_by_label_contains("bu kendi sesiniz");
     }
 
     #[test]

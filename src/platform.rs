@@ -4,12 +4,30 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::LibraryLoader::{
+    LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS, SetDefaultDllDirectories,
+};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    FindWindowW, MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
 };
 use windows::core::{HSTRING, PCWSTR, w};
+
+/// Exe'nin yanına (ör. İndirilenler klasörüne) bırakılmış sahte bir DLL yüklenmesin: sonradan yüklenen
+/// kitaplıklar yalnızca System32'den alınır. Açılışta yüklenenleri `build.rs`'deki bağlayıcı ayarı korur.
+pub fn harden_dll_search() {
+    // SAFETY: yalnızca bu sürecin arama sırasını değiştirir. Başarısızlık programı engellememeli.
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS) };
+}
+
+/// Pencere açılamadığında ya da kapanırken gösterilen hata kutusu.
+pub fn error_box(text: &str) {
+    // SAFETY: dizgiler çağrı boyunca yaşar ve sonları sıfırlıdır.
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(text), w!("Ses Değiştirici / Voice Changer"), MB_OK | MB_ICONERROR);
+    }
+}
 
 /// Program açık kaldığı sürece tutulur; ikinci kopya mikrofonu ve kabloyu paylaşıp sesi bozmasın.
 pub struct SingleInstance(#[expect(dead_code, reason = "tanıtıcı süreç kapanana dek açık kalmalı")] HANDLE);
@@ -35,7 +53,8 @@ pub fn focus_window(titles: &[&str]) {
     for title in titles {
         // SAFETY: başlık çağrı boyunca yaşayan, sonu sıfırlı bir dizgidir; pencere tanıtıcısı Windows'tan gelir.
         unsafe {
-            if let Ok(window) = FindWindowW(PCWSTR::null(), &HSTRING::from(*title)) {
+            // Sınıf adı da aranır: kayıt klasörünü gösteren Dosya Gezgini penceresi aynı başlığı taşıyabilir.
+            if let Ok(window) = FindWindowW(w!("Window Class"), &HSTRING::from(*title)) {
                 let _ = ShowWindow(window, SW_RESTORE);
                 let _ = SetForegroundWindow(window);
                 return;

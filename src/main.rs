@@ -3,10 +3,22 @@
 use eframe::egui::ViewportBuilder;
 use ses_degistirici::{platform, settings, ui};
 
-fn main() -> eframe::Result {
+fn main() {
+    platform::harden_dll_search();
+    // Konsol olmadığından ana iş parçacığındaki bir çökme hiçbir iz bırakmadan pencereyi kapatırdı.
+    // Ses iş parçacıklarının panikleri arayüzde gösterilir.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if std::thread::current().name() == Some("main") {
+            platform::error_box(&format!(
+                "Program beklenmedik biçimde durdu.\nThe program stopped unexpectedly.\n\n{info}"
+            ));
+        }
+    }));
     let Some(_instance) = platform::SingleInstance::acquire() else {
         platform::focus_window(&ui::WINDOW_TITLES);
-        return Ok(());
+        return;
     };
     let settings_path = settings::default_path();
     let title = match settings::load(&settings_path).language {
@@ -21,9 +33,15 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
-    eframe::run_native(
+    let result = eframe::run_native(
         title,
         options,
         Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, settings_path, platform::recordings_dir())))),
-    )
+    );
+    if let Err(error) = result {
+        platform::error_box(&format!(
+            "Pencere açılamadı. Ekran kartı sürücünüzü güncelleyin.\n\
+             Couldn't open the window. Update your graphics driver.\n\n{error}"
+        ));
+    }
 }

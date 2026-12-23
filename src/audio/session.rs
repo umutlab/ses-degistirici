@@ -3,9 +3,11 @@
 //! Her cihazın kendi iş parçacığı vardır. Ses döngüleri bellek ayırmaz, dosyaya dokunmaz ve kilit
 //! beklemez. Bir parça hata verirse çıkış susar; gerçek ses hiçbir zaman "yedek" olarak gönderilmez.
 
+use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use rtrb::{Producer, RingBuffer};
 use wasapi::{AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat};
@@ -14,18 +16,19 @@ use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMm
 use windows::core::w;
 
 use super::devices::Device;
-use super::drift::DriftReader;
+use super::drift::{DriftReader, LINK_TARGET};
 use super::recorder::RecorderTap;
 use super::{AudioError, ComGuard};
 use crate::engine::presets::VoiceParams;
 use crate::engine::{SAMPLE_RATE, VoiceProcessor};
 
 const FRAME_BYTES: usize = size_of::<f32>();
-/// Cihazlar arası tamponda beklemesi istenen süre: 5 ms.
-const LINK_TARGET: usize = SAMPLE_RATE / 200;
 const LINK_CAPACITY: usize = SAMPLE_RATE / 2;
 /// Durdurma isteğinin fark edilme süresi; cihaz olay göndermese bile döngü bu aralıkla döner.
 const WAIT_MS: u32 = 100;
+/// Cihaz hata vermeden bu kadar süre ses alıp vermezse kopmuş sayılır; arayüz "canlı" demeyi sürdürmesin.
+/// Bluetooth mikrofonların uyanması birkaç saniye sürebilir.
+const STALL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
@@ -176,13 +179,19 @@ fn spawn(
     let worker = Arc::clone(shared);
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
         let result = catch_unwind(AssertUnwindSafe(|| work(&worker)));
-        if let Err(error) = result.unwrap_or_else(|_| Err(AudioError::Other("beklenmeyen iç hata".into()))) {
+        let failed = |panic: Box<dyn Any + Send>| Err(AudioError::Other(panic_text(&*panic)));
+        if let Err(error) = result.unwrap_or_else(failed) {
             on_error(&worker, error);
         }
     });
     if let Err(error) = spawned {
         on_error(shared, AudioError::Other(error.to_string()));
     }
+}
+
+fn panic_text(panic: &(dyn Any + Send)) -> String {
+    let text = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+    format!("iç hata / internal error: {}", text.unwrap_or("?"))
 }
 
 /// Açılmış, olay güdümlü, 48 kHz mono float akış. Cihazın kendi biçimine Windows dönüştürür.
@@ -228,13 +237,25 @@ fn capture(
     let mut bytes = vec![0u8; stream.buffer_frames * FRAME_BYTES];
     let mut block = vec![0.0f32; stream.buffer_frames];
     stream.client.start_stream()?;
-    shared.ready();
+    let mut last_packet = Instant::now();
+    let mut started = false;
 
     while !shared.stopping() {
-        // Zaman aşımı hata değildir (uyuyan mikrofon); cihaz koptuysa aşağıdaki çağrı bildirir.
+        // Tek bir zaman aşımı hata değildir; cihaz koptuysa aşağıdaki çağrı, takıldıysa STALL bildirir.
         let _ = stream.event.wait_for_event(WAIT_MS);
+        if last_packet.elapsed() > STALL && source.get_next_packet_size()?.unwrap_or(0) == 0 {
+            return Err(AudioError::DeviceLost);
+        }
         while source.get_next_packet_size()?.unwrap_or(0) > 0 {
-            let (frames, _) = source.read_from_device(&mut bytes)?;
+            let (frames, info) = source.read_from_device(&mut bytes)?;
+            last_packet = Instant::now();
+            if !started {
+                started = true;
+                shared.ready();
+            }
+            if info.flags.silent {
+                bytes[..frames as usize * FRAME_BYTES].fill(0); // Windows: bu durumda veri anlamsızdır
+            }
             let block = &mut block[..frames as usize];
             for (sample, raw) in block.iter_mut().zip(bytes.as_chunks::<FRAME_BYTES>().0) {
                 *sample = f32::from_le_bytes(*raw);
@@ -255,7 +276,6 @@ fn capture(
                 let _ = link.push_partial_slice(block); // karşı uç durmuşsa taşan ses atılır
             }
             tap.push(block);
-            store(&shared.output_peak, peak(block));
             store(&shared.pitch, processor.pitch_hz().unwrap_or(0.0));
             let latency = stream.period_frames + stream.device_latency;
             store(&shared.capture_latency, latency as f32 + processor.latency_samples());
@@ -279,13 +299,18 @@ fn render(shared: &Shared, device: &Device, mut reader: DriftReader, is_main: bo
         shared.ready();
     }
 
+    let mut last_write = Instant::now();
     while !shared.stopping() {
         let _ = stream.event.wait_for_event(WAIT_MS);
         let padding = stream.client.get_current_padding()? as usize;
         let count = queued.saturating_sub(padding);
         if count == 0 {
+            if last_write.elapsed() > STALL {
+                return Err(AudioError::DeviceLost);
+            }
             continue;
         }
+        last_write = Instant::now();
         let block = &mut block[..count];
         reader.fill(block);
         let bytes = &mut bytes[..count * FRAME_BYTES];
@@ -294,6 +319,7 @@ fn render(shared: &Shared, device: &Device, mut reader: DriftReader, is_main: bo
         }
         sink.write_to_device(bytes, None)?;
         if is_main {
+            store(&shared.output_peak, peak(block)); // gerçekten cihaza yazılan ses
             store(&shared.render_latency, (reader.level() + queued + stream.device_latency) as f32);
         }
     }
@@ -328,7 +354,6 @@ impl Drop for AudioPriority {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     #[test]
     fn missing_microphone_fails_instead_of_hanging() {
@@ -350,6 +375,7 @@ mod tests {
         while !shared.stopping() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(shared.error.lock().unwrap().is_some());
+        let error = shared.error.lock().unwrap().clone();
+        assert!(matches!(error, Some(AudioError::Other(text)) if text.contains("test paniği")));
     }
 }

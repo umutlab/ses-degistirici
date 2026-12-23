@@ -63,32 +63,52 @@ pub fn default_path() -> PathBuf {
     base.join("SesDegistirici").join("settings.json")
 }
 
+/// Dosyayı okur; okunamıyorsa varsayılanları verir.
 pub fn load(path: &Path) -> Settings {
+    try_load(path).unwrap_or_default()
+}
+
+/// Dosya yoksa varsayılanlar; var ama okunamıyorsa hata.
+fn try_load(path: &Path) -> io::Result<Settings> {
     let mut text = String::new();
-    let read = fs::File::open(path).and_then(|f| f.take(MAX_FILE_BYTES).read_to_string(&mut text));
-    match read {
-        Ok(_) => parse(&text),
-        Err(_) => Settings::default(),
+    match fs::File::open(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+        file => file?.take(MAX_FILE_BYTES).read_to_string(&mut text)?,
+    };
+    // Not Defteri gibi düzenleyiciler dosyanın başına BOM koyabilir.
+    let raw: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    if raw.is_object() { Ok(parse(&raw)) } else { Err(io::ErrorKind::InvalidData.into()) }
+}
+
+/// [`load`] gibi; ama okunamayan dosyayı, üzerine yazılmadan önce yedek adıyla kenara koyar.
+/// İkinci değer böyle bir dosyanın yeni yeridir.
+pub fn load_keeping_damaged(path: &Path) -> (Settings, Option<PathBuf>) {
+    match try_load(path) {
+        Ok(settings) => (settings, None),
+        Err(_) => {
+            let backup = path.with_extension("bozuk.json");
+            let moved = fs::rename(path, &backup).is_ok();
+            (Settings::default(), Some(if moved { backup } else { path.into() }))
+        }
     }
 }
 
-fn parse(text: &str) -> Settings {
-    let raw: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+fn parse(raw: &Value) -> Settings {
     let d = Settings::default();
-    let intensity = field::<f32>(&raw, "intensity").filter(|v| v.is_finite());
+    let intensity = field::<f32>(raw, "intensity").filter(|v| v.is_finite());
     Settings {
-        mode: field(&raw, "mode").unwrap_or(d.mode),
+        mode: field(raw, "mode").unwrap_or(d.mode),
         intensity: intensity.unwrap_or(d.intensity).clamp(0.0, 1.0),
-        input_id: text_field(&raw, "input_id"),
-        input_name: text_field(&raw, "input_name"),
-        output_id: text_field(&raw, "output_id"),
-        output_name: text_field(&raw, "output_name"),
-        output_off: field(&raw, "output_off").unwrap_or(d.output_off),
-        monitor_id: text_field(&raw, "monitor_id"),
-        monitor_name: text_field(&raw, "monitor_name"),
-        monitor_on: field(&raw, "monitor_on").unwrap_or(d.monitor_on),
-        language: field(&raw, "language").unwrap_or(d.language),
-        first_run_done: field(&raw, "first_run_done").unwrap_or(d.first_run_done),
+        input_id: text_field(raw, "input_id"),
+        input_name: text_field(raw, "input_name"),
+        output_id: text_field(raw, "output_id"),
+        output_name: text_field(raw, "output_name"),
+        output_off: field(raw, "output_off").unwrap_or(d.output_off),
+        monitor_id: text_field(raw, "monitor_id"),
+        monitor_name: text_field(raw, "monitor_name"),
+        monitor_on: field(raw, "monitor_on").unwrap_or(d.monitor_on),
+        language: field(raw, "language").unwrap_or(d.language),
+        first_run_done: field(raw, "first_run_done").unwrap_or(d.first_run_done),
     }
 }
 
@@ -107,6 +127,7 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(folder)?;
     serde_json::to_writer_pretty(&mut temp, settings)?;
     temp.flush()?;
+    temp.as_file().sync_all()?; // elektrik kesilirse boş dosya kalmasın
     temp.persist(path)?;
     Ok(())
 }
@@ -114,6 +135,22 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(text: &str) -> Settings {
+        super::parse(&serde_json::from_str(text).unwrap())
+    }
+
+    fn load_text(text: &str) -> (Settings, bool, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, text).unwrap();
+        let (settings, backup) = load_keeping_damaged(&path);
+        if let Some(backup) = &backup {
+            assert_eq!(fs::read_to_string(backup).unwrap(), text);
+            assert!(!path.exists());
+        }
+        (settings, backup.is_some(), dir)
+    }
 
     #[test]
     fn round_trip_leaves_no_temp_files() {
@@ -156,8 +193,15 @@ mod tests {
     #[test]
     fn garbage_gives_defaults() {
         for text in ["", "{bozuk", "[]", "null", &"[".repeat(50_000)] {
-            assert_eq!(parse(text), Settings::default());
+            let (settings, damaged, _dir) = load_text(text);
+            assert_eq!((settings, damaged), (Settings::default(), true));
         }
-        assert_eq!(load(Path::new("olmayan/dosya.json")), Settings::default());
+        assert_eq!(load_keeping_damaged(Path::new("olmayan/dosya.json")), (Settings::default(), None));
+    }
+
+    #[test]
+    fn a_file_saved_by_notepad_still_loads() {
+        let (settings, damaged, _dir) = load_text("\u{feff}{\"language\":\"en\"}");
+        assert_eq!((settings.language, damaged), (Language::En, false));
     }
 }
