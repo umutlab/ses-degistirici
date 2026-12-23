@@ -22,9 +22,10 @@ becomes deeper, thinner or a girl's voice. Works with Discord, games and recordi
 | **Off** | Your own voice |
 
 - The **Intensity** slider sets how strong the effect is.
-- Press **LIVE** and your changed voice goes to Discord and games.
-- **RECORD** saves your changed voice as a WAV file (`Documents\Ses Değiştirici`).
+- Press **Go live** and your changed voice goes to Discord and games.
+- **Record** saves your changed voice as a WAV file (`Documents\Ses Değiştirici`).
 - **Hear myself** plays your changed voice in your headphones.
+- While you talk, the pitch of your own voice and of the voice being sent are shown on screen.
 - Shortcuts: `1`–`5` pick a mode, `Space` toggles live.
 - Turkish and English interface. No internet connection, no data collection.
 
@@ -33,9 +34,9 @@ becomes deeper, thinner or a girl's voice. Works with Discord, games and recordi
 1. **Install VB-Cable** (free virtual audio cable): <https://vb-audio.com/Cable/> — restart your PC
    afterwards. *Not needed if you only record.*
 2. Download `SesDegistirici-...-windows.zip` from [Releases](../../releases), extract it and run
-   `SesDegistirici.exe`.
+   `SesDegistirici.exe`. It is a single file; nothing to install.
 3. **Discord** → Settings → Voice & Video → **Input Device: `CABLE Output`**. In the app make sure
-   Output is `CABLE Input` and turn **LIVE** on.
+   Output is `CABLE Input` and go live.
 
 ### "Windows protected your PC"
 
@@ -44,20 +45,24 @@ All source code is in this repository.
 
 ## How it works
 
-Audio is split into short frames; in each frame the **pitch** and the **timbre** (formants) are shifted
-separately (phase vocoder + cepstral envelope), then the frames are joined again. Because pitch and
-timbre are adjusted independently, the girl voice does not turn into a "chipmunk". Processing adds
-only ~21 ms.
+The app finds the vibration period of your voice, takes each period as a small grain and lays the grains out
+again at the spacing of the new pitch (PSOLA). Grains are also read faster or slower, which moves the
+**timbre** (formants) independently of pitch, so the girl voice does not turn into a "chipmunk". The engine's
+delay depends on your pitch: about 12 ms at 200 Hz and 25 ms at 100 Hz. Microphone to output is roughly
+50–70 ms in total.
 
-Built with Python, PySide6 (Qt), numpy and sounddevice.
+Built with Rust, Windows WASAPI and egui.
 
 ## Development
 
+You need [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+
 ```powershell
-uv venv --python 3.12 .venv
-uv pip install --python .venv -e ".[dev]"
-.venv\Scripts\python -m pytest
-.venv\Scripts\python -m ses_degistirici
+cargo run --release
+```
+
+```powershell
+cargo test
 ```
 
 ## License

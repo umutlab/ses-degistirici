@@ -22,9 +22,10 @@ kalınlaşır, incelir ya da kız sesine dönüşür. Discord'da, oyunlarda ve k
 | **Kapalı** | Kendi sesiniz |
 
 - **Yoğunluk** kaydırıcısıyla etkinin ne kadar güçlü olacağını seçersiniz.
-- **CANLI** düğmesine basınca değişmiş sesiniz Discord'a ve oyunlara gider.
-- **KAYDET** ile değişmiş sesinizi WAV dosyası olarak kaydedersiniz (`Belgeler\Ses Değiştirici`).
+- **Canlıyı aç** düğmesine basınca değişmiş sesiniz Discord'a ve oyunlara gider.
+- **Kaydet** ile değişmiş sesinizi WAV dosyası olarak kaydedersiniz (`Belgeler\Ses Değiştirici`).
 - **Kendimi duy** ile değişmiş sesinizi kulaklıktan dinlersiniz.
+- Konuşurken kendi sesinizin ve giden sesin perdesini ekranda görürsünüz.
 - Kısayollar: `1`–`5` mod seçer, `Boşluk` canlıyı açıp kapatır.
 - Türkçe ve İngilizce arayüz. İnternete bağlanmaz, veri toplamaz.
 
@@ -33,9 +34,9 @@ kalınlaşır, incelir ya da kız sesine dönüşür. Discord'da, oyunlarda ve k
 1. **VB-Cable'ı kurun** (ücretsiz sanal ses kablosu): <https://vb-audio.com/Cable/> — kurduktan sonra
    bilgisayarı yeniden başlatın. *Sadece kayıt yapacaksanız gerekmez.*
 2. [Releases](../../releases) sayfasından `SesDegistirici-...-windows.zip` dosyasını indirin, bir klasöre
-   çıkarın ve `SesDegistirici.exe`'yi çalıştırın.
+   çıkarın ve `SesDegistirici.exe`'yi çalıştırın. Program tek dosyadır, kurulum istemez.
 3. **Discord** → Ayarlar → Ses ve Görüntü → **Giriş Cihazı: `CABLE Output`**. Programda Çıkış'ın
-   `CABLE Input` olduğundan emin olun ve **CANLI**'yı açın.
+   `CABLE Input` olduğundan emin olun ve canlıyı açın.
 
 İlk açılışta program bu adımları kısa bir rehberle gösterir:
 
@@ -50,37 +51,46 @@ Program dijital olarak imzalanmadığı için Windows SmartScreen uyarı verebil
 
 ## Sık sorulan sorular
 
-**Gecikme ne kadar?** Yaklaşık 50–75 ms. Sohbette fark edilmez.
+**Gecikme ne kadar?** Mikrofondan çıkışa yaklaşık 50–70 ms; kalın seslerde biraz daha fazladır. Canlıyken
+ekranda yazar.
 
 **Discord sesimi duymuyor.** Discord'da giriş cihazı `CABLE Output`, programda çıkış `CABLE Input`
-olmalı ve CANLI açık olmalı. Discord'un "Gürültü azaltma" özelliği sesi bozarsa kapatın.
+olmalı ve canlı açık olmalı. Discord'un "Gürültü azaltma" özelliği sesi bozarsa kapatın.
 
-**"Cihaz 48 kHz desteklemiyor" hatası.** Windows Ses ayarları → cihaz → Özellikler → Gelişmiş →
-*48000 Hz* seçin.
+**"Windows mikrofona izin vermiyor" hatası.** Windows Ayarları → Gizlilik ve güvenlik → Mikrofon →
+*Masaüstü uygulamalarının mikrofonunuza erişmesine izin verin* seçeneğini açın.
 
 **Ses yeterince değişmiyor / fazla değişiyor.** Yoğunluk kaydırıcısıyla ayarlayın.
 
+**Mikrofonum çekildi.** Geri takın; program kaldığı yerden devam eder.
+
 ## Nasıl çalışır?
 
-Ses küçük parçalara bölünür; her parçada sesin **perdesi** ve **rengi** (formant) ayrı ayrı kaydırılır
-(faz vokoderi + kepstral zarf), sonra parçalar yeniden birleştirilir. Perde ile renk ayrı ayarlandığı
-için kız sesi yapay "sincap sesi"ne dönüşmez. Ses işleme yalnızca ~21 ms sürer.
+Program sesinizin titreşim periyodunu bulur, her periyodu küçük bir parça olarak alır ve parçaları yeni
+perdenin aralığıyla yeniden dizer (PSOLA). Parçalar ayrıca hızlı ya da yavaş okunarak sesin **rengi** (formant)
+perdeden bağımsız ayarlanır; kız sesi bu yüzden "sincap sesi"ne dönüşmez. Motorun gecikmesi konuşanın
+perdesine bağlıdır: 200 Hz'de yaklaşık 12 ms, 100 Hz'de yaklaşık 25 ms.
 
-Python, PySide6 (Qt), numpy ve sounddevice ile yazılmıştır.
+Rust ile yazılmıştır; ses giriş çıkışı doğrudan Windows WASAPI, arayüz egui'dir.
 
 ## Geliştirme
 
+[Rust](https://rustup.rs) ve Visual Studio C++ derleme araçları gerekir.
+
 ```powershell
-uv venv --python 3.12 .venv
-uv pip install --python .venv -e ".[dev]"
-.venv\Scripts\python -m pytest
-.venv\Scripts\python -m ses_degistirici
+cargo run --release
 ```
 
-- Ses motoru: [`src/ses_degistirici/engine`](src/ses_degistirici/engine)
-- Exe derlemek: `pyinstaller packaging/ses_degistirici.spec --noconfirm`
-- Ekran görüntülerini yenilemek: `python tools/make_screenshots.py`
-- Sürüm yayınlamak: `git tag v0.1.0 && git push --tags` → GitHub Actions exe'yi Releases'e ekler.
+```powershell
+cargo test
+```
+
+- Ses motoru: [`src/engine`](src/engine)
+- Bir WAV dosyasını tüm modlarda dinlemek: `cargo run --release --example render -- girdi.wav cikti`
+- Gerçek cihazlarla kısa deneme: `cargo run --release --example smoke`
+- Ekran görüntülerini yenilemek: `cargo run -p screenshots`
+- Sürüm yayınlamak: `Cargo.toml` sürümünü ve [CHANGELOG.md](CHANGELOG.md)'yi güncelleyin, sonra aynı numarayla
+  `vX.Y.Z` etiketi gönderin. GitHub Actions exe'yi Releases'e ekler.
 
 Katkı rehberi: [CONTRIBUTING.md](CONTRIBUTING.md)
 

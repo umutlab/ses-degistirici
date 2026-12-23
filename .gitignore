@@ -1,10 +1,2 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-.coverage
-htmlcov/
-build/
-dist/
-*.egg-info/
-cikti/
+/target/
+*.wav
