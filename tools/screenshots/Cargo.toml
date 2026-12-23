@@ -1,0 +1,13 @@
+[package]
+name = "screenshots"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "README ekran görüntülerini gerçek arayüz koduyla, cihaz gerektirmeden üretir."
+
+[dependencies]
+ses-degistirici = { path = "../.." }
+eframe = { version = "0.38", default-features = false }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
